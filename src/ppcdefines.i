@@ -565,12 +565,11 @@
 .set TASKPPC_MESSAGERIP,242
 .set TASKPPC_SIZE,248
 
-#Private part of a pseudo task, in the TASKPTR_SIZE bytes behind it
-.set PSEUDO_PROCESS,248					#The process itself
-.set PSEUDO_STACK,252					#r1 of NewProc
-.set PSEUDO_PARAMS,256					#Memory given to NewProc, 0 if not made by CreateTaskPPC
+.set PSEUDO_PROCESS,248
+.set PSEUDO_STACK,252
+.set PSEUDO_PARAMS,256
 
-.set NEWPROC_PSEUDO,148					#Behind the PP struct given to NewProc
+.set NEWPROC_PSEUDO,148
 
 .set SYS_SIGALLOC,0xFFFF
 

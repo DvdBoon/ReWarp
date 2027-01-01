@@ -944,10 +944,7 @@ GetCPU68K:
 
 #********************************************************************************************
 
-#	CPUs WarpOS does not know are reported as the nearest one it does know:
-#	a G4 when there is Altivec, else a G3.
-
-.CPUFromPVR:						#IExec in r31, CPUF_xx returned in r3
+.CPUFromPVR:
 		prolog
 		
 		stwu	r30,-4(r13)
@@ -960,13 +957,13 @@ GetCPU68K:
 		
 .PVRSuper:	rlwinm	r30,r30,16,16,31
 		lis	r3,CPUF_G4@h
-		cmplwi	r30,0x000c				#7400
+		cmplwi	r30,0x000c
 		beq	.PVRDone
-		cmplwi	r30,0x800c				#7410
+		cmplwi	r30,0x800c
 		beq	.PVRDone
-		cmplwi	r30,0x0090				#PA6T
+		cmplwi	r30,0x0090
 		beq	.PVRDone
-		cmplwi	r30,0x8000				#744x/745x
+		cmplwi	r30,0x8000
 		blt	.PVRG3
 		cmplwi	r30,0x8004
 		ble	.PVRDone
@@ -976,8 +973,6 @@ GetCPU68K:
 		addi	r13,r13,4
 		
 		epilog
-
-#********************************************************************************************
 
 PowerDebugMode68K:
 		blr
@@ -1044,7 +1039,7 @@ SPrintF68K68K:
 		mr.	r31,r3
 		beq	.SPrintExit
 		
-		ldaddr	r4,StringFormat			#The text itself may contain a %
+		ldaddr	r4,StringFormat
 		stw	r31,8(r1)
 		
 		CALLOS	r30,DebugPrintF
@@ -1077,7 +1072,7 @@ AllocXMsg68K:
 		lwz	r31,libwarp_IExec(r30)
 		addi	r28,r29,MN_SIZE+31
 		lwz	r25,REG68K_A0(r3)				
-		rlwinm	r28,r28,0,0,26				#header + body, rounded up to 32
+		rlwinm	r28,r28,0,0,26
 		loadreg	r5,MEMF_SHARED|MEMF_CLEAR
 		mr	r4,r28
 		CALLOS	r31,AllocVec
@@ -1357,7 +1352,7 @@ SPrintF:
 		mr.	r31,r3
 		beq	.SPrintExit2
 		
-		ldaddr	r4,StringFormat			#The text itself may contain a %
+		ldaddr	r4,StringFormat
 		stw	r31,8(r1)
 		
 		CALLOS	r30,DebugPrintF
@@ -1506,7 +1501,7 @@ CreateTaskPPC:
 		addi	r28,r1,200	
 		
 		lis	r16,1
-		li	r17,0				#notify message
+		li	r17,0
 		li	r21,0				#name
 		li	r22,0				#pri_flag
 		li	r23,0				#default pri
@@ -1541,9 +1536,6 @@ CreateTaskPPC:
 		
 .ErrorCreate:	li	r3,0
 		b	.ExitCreate		
-		
-#	The process can have ended already. Only touch the pseudo task when it is
-#	still in the list. The caller gets its address either way, as with WarpOS.
 
 .CorrectCreate:	mr	r29,r3
 		CALLOS	r31,Disable
@@ -1587,16 +1579,16 @@ CreateTaskPPC:
 .GotCode:	mr.	r21,r21				#NAME
 		beq	.ErrorCreate
 		
-		loadreg	r5,MEMF_SHARED|MEMF_CLEAR	#Get all memory before the process is started
+		loadreg	r5,MEMF_SHARED|MEMF_CLEAR
 		li	r4,TASKPPC_SIZE+TASKPTR_SIZE
 		CALLOS	r31,AllocVec
-		mr.	r25,r3				#pseudo task
+		mr.	r25,r3
 		beq	.ErrorCreate
 
 		li	r4,256		
 		loadreg	r5,MEMF_SHARED|MEMF_CLEAR	
 		CALLOS	r31,AllocVec
-		mr.	r22,r3				#PP struct
+		mr.	r22,r3
 		beq	.FreePseudo
 		
 		stw	r25,NEWPROC_PSEUDO(r22)
@@ -1606,7 +1598,7 @@ CreateTaskPPC:
 		li	r0,NT_PPCTASK
 		stb	r0,LN_TYPE(r25)
 		
-		CALLOS	r31,Disable			#In the list before the process can run
+		CALLOS	r31,Disable
 		la	r4,libwarp_TaskList(r30)
 		mr	r5,r25
 		CALLOS	r31,AddTail
@@ -1691,13 +1683,8 @@ CreateTaskPPC:
 .FreePseudo:	mr	r4,r25
 		CALLOS	r31,FreeVec
 		b	.ErrorCreate
-		
-#******************************************************
 
-#	Pseudo tasks are in libwarp_TaskList. It is only read or changed between
-#	Disable() and Enable(). PSEUDO_PARAMS is only set by CreateTaskPPC().
-
-.FindPseudo:						#r4 = pseudo task, or 0 and r5 = process
+.FindPseudo:
 		lwz	r3,libwarp_TaskList(r30)
 .NextPseudo:	lwz	r6,LN_SUCC(r3)
 		mr.	r6,r6
@@ -1717,9 +1704,7 @@ CreateTaskPPC:
 .NoPseudo:	li	r3,0
 		blr
 
-#******************************************************
-
-.FillPseudo:						#r4 = pseudo task, r5 = task to copy
+.FillPseudo:
 		lwz	r0,LN_NAME(r5)
 		stw	r0,LN_NAME(r4)
 		la	r0,pr_MsgPort(r5)
@@ -1736,9 +1721,7 @@ CreateTaskPPC:
 		bdnz	.CopyTask
 		blr
 
-#******************************************************
-
-.SweepPseudo:						#r4 = process. Frees what FindTaskPPC() made for it
+.SweepPseudo:
 		prolog
 		
 		stwu	r29,-4(r13)
@@ -1776,9 +1759,7 @@ CreateTaskPPC:
 		
 		epilog
 
-#******************************************************
-
-.FreePseudoTask:					#r4 = unlinked pseudo task. Frees it and sends the notify message
+.FreePseudoTask:
 		prolog
 		
 		stwu	r29,-4(r13)
@@ -1829,10 +1810,10 @@ NewProc:	prolog
 		
 		CALLOS	r31,Disable
 		lwz	r4,NEWPROC_PSEUDO(r28)
-		stw	r1,PSEUDO_STACK(r4)		#For DeleteTaskPPC() on itself
+		stw	r1,PSEUDO_STACK(r4)
 		lwz	r0,PSEUDO_PROCESS(r4)
 		cmpwi	r0,0
-		bne	.IsFilled			#CreateTaskPPC() was first
+		bne	.IsFilled
 		stw	r29,PSEUDO_PROCESS(r4)
 		mr	r5,r29
 		bl	.FillPseudo
@@ -1843,7 +1824,7 @@ NewProc:	prolog
 		
 		lwz	r29,NEWPROC_PSEUDO(r28)
 		
-.EndProc:	CALLOS	r31,Disable			#r29 = pseudo task
+.EndProc:	CALLOS	r31,Disable
 		
 		mr	r4,r29
 		li	r5,0
@@ -1851,7 +1832,7 @@ NewProc:	prolog
 		mr.	r3,r3
 		bne	.StillListed
 		
-		CALLOS	r31,Enable			#DeleteTaskPPC() is about to remove this process
+		CALLOS	r31,Enable
 .WaitForEnd:	li	r4,0
 		CALLOS	r31,Wait
 		b	.WaitForEnd
@@ -1923,7 +1904,7 @@ NewProc:	prolog
 		b	.DoNextTag
 		
 .tagSTACKSIZE:	lwz	r9,4(r26)
-		lis	r0,1					#64KB is the minimum (and default)
+		lis	r0,1
 		cmplw	r9,r0
 		ble	.DoNextTag
 		addi	r9,r9,15
@@ -1990,21 +1971,21 @@ DeleteTaskPPC:
 		
 		CALLOS	r31,Disable
 		
-		mr	r4,r29					#0 is the calling task
+		mr	r4,r29
 		mr	r5,r27
 		bl	.FindPseudo
 		mr.	r3,r3
 		bne	.FoundPseudo
 		
 .NotListed:	CALLOS	r31,Enable
-		mr.	r29,r29					#Not in the list: it has ended already
+		mr.	r29,r29
 		bne	.DeleteDone
 		li	r4,0
 		CALLOS	r31,DeleteTask
 		b	.DeleteDone
 		
 .FoundPseudo:	lwz	r28,PSEUDO_PROCESS(r3)
-		mr.	r28,r28					#CreateTaskPPC() is still busy with it
+		mr.	r28,r28
 		beq	.NotListed
 		mr	r29,r3
 		lwz	r0,PSEUDO_PARAMS(r29)
@@ -2024,7 +2005,7 @@ DeleteTaskPPC:
 		cmpw	r28,r27
 		bne	.DeleteOther
 		
-		mr	r4,r28					#Not made by CreateTaskPPC()
+		mr	r4,r28
 		bl	.SweepPseudo
 		mr	r4,r29
 		bl	.FreePseudoTask
@@ -2048,10 +2029,10 @@ DeleteTaskPPC:
 		
 		epilog
 		
-.DeleteSelf:	CALLOS	r31,Enable			#Go back to the end of NewProc
+.DeleteSelf:	CALLOS	r31,Enable
 		lwz	r1,PSEUDO_STACK(r29)
 		lwz	r13,0(r1)
-		subi	r13,r13,32				#prolog (16) + 4 registers
+		subi	r13,r13,32
 		b	.EndProc
 
 #********************************************************************************************
@@ -2085,7 +2066,7 @@ FindTaskPPC:
 		mr	r28,r3
 		b	.FindDone
 		
-.FindSelf:	lwz	r28,libwarp_TaskList(r30)		#Look for the task itself. Names are not unique
+.FindSelf:	lwz	r28,libwarp_TaskList(r30)
 .NextSelf:	lwz	r4,LN_SUCC(r28)
 		mr.	r4,r4
 		beq	.NewSelf
@@ -2742,7 +2723,7 @@ WaitTime:
 		sth	r0,io_Command(r30)
 		li	r29,1
 		slw	r29,r29,r25
-		loadreg	r0,1000000				#tv_micro must be below 1000000
+		loadreg	r0,1000000
 		divwu	r5,r23,r0
 		stw	r5,io_Actual+TV_SECS(r30)
 		mullw	r5,r5,r0
@@ -3944,7 +3925,7 @@ RawDoFmtPPC:
 		mtctr	r9
 		bctrl
 		
-		lwz	r9,200(r1)				#PutChProc returns the new PutChData
+		lwz	r9,200(r1)
 		stw	r3,4(r9)
 
 		epilog
