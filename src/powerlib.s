@@ -934,11 +934,46 @@ GetCPU68K:
 		cmpwi	r0,CPUTYPE_PPC604E
 		loadreg	r3,CPUF_604E
 		beq	.FoundCPU
-		li	r3,0
+		bl	.CPUFromPVR
 
 .FoundCPU:	lwz	r30,0(r13)
 		lwz	r31,4(r13)
 		addi	r13,r13,8
+		
+		epilog
+
+#********************************************************************************************
+
+#	CPUs WarpOS does not know are reported as the nearest one it does know:
+#	a G4 when there is Altivec, else a G3.
+
+.CPUFromPVR:						#IExec in r31, CPUF_xx returned in r3
+		prolog
+		
+		stwu	r30,-4(r13)
+		
+		CALLOS	r31,SuperState
+		mfpvr	r30
+		mr.	r4,r3
+		beq	.PVRSuper
+		CALLOS	r31,UserState
+		
+.PVRSuper:	rlwinm	r30,r30,16,16,31
+		lis	r3,CPUF_G4@h
+		cmplwi	r30,0x000c				#7400
+		beq	.PVRDone
+		cmplwi	r30,0x800c				#7410
+		beq	.PVRDone
+		cmplwi	r30,0x0090				#PA6T
+		beq	.PVRDone
+		cmplwi	r30,0x8000				#744x/745x
+		blt	.PVRG3
+		cmplwi	r30,0x8004
+		ble	.PVRDone
+.PVRG3:		lis	r3,CPUF_G3@h
+		
+.PVRDone:	lwz	r30,0(r13)
+		addi	r13,r13,4
 		
 		epilog
 
@@ -1009,7 +1044,8 @@ SPrintF68K68K:
 		mr.	r31,r3
 		beq	.SPrintExit
 		
-		mr	r4,r31
+		ldaddr	r4,StringFormat			#The text itself may contain a %
+		stw	r31,8(r1)
 		
 		CALLOS	r30,DebugPrintF
 		
@@ -1039,8 +1075,11 @@ AllocXMsg68K:
 		lwz	r30,REG68K_A6(r3)
 		lwz	r29,REG68K_D0(r3)
 		lwz	r31,libwarp_IExec(r30)
-		addi	r28,r29,MN_SIZE
+		addi	r28,r29,MN_SIZE+31
 		lwz	r25,REG68K_A0(r3)				
+		rlwinm	r28,r28,0,0,26				#header + body, rounded up to 32
+		loadreg	r5,MEMF_SHARED|MEMF_CLEAR
+		mr	r4,r28
 		CALLOS	r31,AllocVec
 		mr.	r26,r3		
 		beq	.NoXMem
@@ -1128,7 +1167,7 @@ CausePPCInterrupt68K:
 		stwu	r30,-4(r13)
 		stwu	r27,-4(r13)
 		
-		mr	r30,r3
+		lwz	r30,REG68K_A6(r3)
 		ldaddr	r27,FCausePPCInterrupt
 		bl	.UnSupported		
 		li	r3,0
@@ -1318,7 +1357,8 @@ SPrintF:
 		mr.	r31,r3
 		beq	.SPrintExit2
 		
-		mr	r4,r31
+		ldaddr	r4,StringFormat			#The text itself may contain a %
+		stw	r31,8(r1)
 		
 		CALLOS	r30,DebugPrintF
 		
@@ -1401,7 +1441,12 @@ AllocVecPPC:
 #********************************************************************************************
 
 FreeVecPPC:
-		prolog
+		mr.	r4,r4
+		bne	.DoFreeVec
+		li	r3,MEMERR_SUCCESS
+		blr
+
+.DoFreeVec:	prolog
 		
 		stwu	r31,-4(r13)
 		stwu	r30,-4(r13)
@@ -1497,9 +1542,7 @@ CreateTaskPPC:
 		b	.ExitCreate		
 		
 .CorrectCreate:	mr	r29,r3
-		loadreg	r5,MEMF_SHARED|MEMF_CLEAR
-		li	r4,TASKPPC_SIZE+TASKPTR_SIZE
-		CALLOS	r31,AllocVec
+		mr	r3,r25				#pseudo task
 		
 		lwz	r28,LN_NAME(r29)
 		stw	r28,LN_NAME(r3)
@@ -1552,13 +1595,21 @@ CreateTaskPPC:
 .GotCode:	mr.	r21,r21				#NAME
 		beq	.ErrorCreate
 		
-		lhz	r29,lib_OpenCnt(r30)
-		addi	r29,r29,1
-		sth	r29,lib_OpenCnt(r30)
+		loadreg	r5,MEMF_SHARED|MEMF_CLEAR	#Get all memory before the process is started
+		li	r4,TASKPPC_SIZE+TASKPTR_SIZE
+		CALLOS	r31,AllocVec
+		mr.	r25,r3				#pseudo task
+		beq	.ErrorCreate
 
 		li	r4,256		
 		loadreg	r5,MEMF_SHARED|MEMF_CLEAR	
 		CALLOS	r31,AllocVec
+		mr.	r22,r3				#PP struct
+		beq	.FreePseudo
+		
+		lhz	r29,lib_OpenCnt(r30)
+		addi	r29,r29,1
+		sth	r29,lib_OpenCnt(r30)
 		
 		stw	r24,PP_CODE(r3)
 		li	r0,PPF_LINEAR
@@ -1603,6 +1654,8 @@ CreateTaskPPC:
 				
 		lwz	r20,libwarp_IDOS(r30)
 		CALLOS	r20,CreateNewProcTags
+		mr.	r3,r3
+		beq	.NoProcess
 
 		ldaddr	r9,WipeOut
 		mr	r11,r21
@@ -1619,6 +1672,16 @@ CreateTaskPPC:
 		CALLOS	r31,FindTask			#wipeout patch
 				
 		b	.CorrectCreate	
+		
+.NoProcess:	lhz	r29,lib_OpenCnt(r30)
+		subi	r29,r29,1
+		sth	r29,lib_OpenCnt(r30)
+		mr	r4,r22
+		CALLOS	r31,FreeVec
+		
+.FreePseudo:	mr	r4,r25
+		CALLOS	r31,FreeVec
+		b	.ErrorCreate
 		
 #******************************************************
 
@@ -1694,12 +1757,12 @@ NewProc:	prolog
 		lwz	r23,4(r26)
 		b	.DoNextTag
 		
-.tagSTACKSIZE:	lwz	r16,4(r26)
-		lis	r0,1
-		cmplw	r16,r0
+.tagSTACKSIZE:	lwz	r9,4(r26)
+		lis	r0,1					#64KB is the minimum (and default)
+		cmplw	r9,r0
 		ble	.DoNextTag
-		addi	r0,r16,15
-		rlwinm	r16,r16,0,0,27
+		addi	r9,r9,15
+		rlwinm	r16,r9,0,0,27
 		b	.DoNextTag
 		
 .tagREGR2:	mr.	r25,r25
@@ -1756,7 +1819,7 @@ DeleteTaskPPC:
 		sth	r29,lib_OpenCnt(r30)
 		
 		mr	r29,r4
-		lwz	r4,libwarp_TaskList(r30)
+		la	r4,libwarp_TaskList(r30)
 		CALLOS	r31,GetHead
 		mr.	r4,r3
 		beq	.LEmpty
@@ -1808,21 +1871,28 @@ FindTaskPPC:
 		
 		mr	r4,r28
 		CALLOS	r31,FindTask
-		lwz	r5,LN_NAME(r3)
 		mr	r29,r3
-		la	r4,libwarp_TaskList(r30)
+		
+		la	r4,libwarp_TaskList(r30)		#Look for the task itself. Names are not unique
+		CALLOS	r31,GetHead
+		
+.NextSelf:	mr.	r3,r3
+		beq	.NewSelf
+		lwz	r0,TASKPPC_TASKPTR(r3)
+		cmpw	r0,r29
+		beq	.NoSelf2
+		mr	r4,r3
+		CALLOS	r31,GetSucc
+		b	.NextSelf
 		
 .NoSelf:	CALLOS	r31,FindName
+		b	.NoSelf2
 		
-		mr.	r28,r28
-		bne	.NoSelf2
-
-		mr. 	r3,r3
-		bne	.NoSelf2
-		
-		loadreg	r5,MEMF_SHARED|MEMF_CLEAR
+.NewSelf:	loadreg	r5,MEMF_SHARED|MEMF_CLEAR
 		li	r4,TASKPPC_SIZE+TASKPTR_SIZE
 		CALLOS	r31,AllocVec
+		mr.	r3,r3
+		beq	.NoSelf2
 		
 		lwz	r28,LN_NAME(r29)
 		stw	r28,LN_NAME(r3)
@@ -2473,7 +2543,11 @@ WaitTime:
 		sth	r0,io_Command(r30)
 		li	r29,1
 		slw	r29,r29,r25
-		stw	r26,io_Actual+TV_SECS(r30)
+		loadreg	r0,1000000				#tv_micro must be below 1000000
+		divwu	r5,r23,r0
+		stw	r5,io_Actual+TV_SECS(r30)
+		mullw	r5,r5,r0
+		subf	r23,r5,r23
 		or	r29,r29,r24
 		stw	r23,io_Actual+TV_MICRO(r30)
 		
@@ -2728,10 +2802,14 @@ GetInfo:
 		cmpwi	r0,CPUTYPE_603E
 		beq	.CPU603E
 		cmpwi	r0,CPUTYPE_604E
-		bne	.NxtGITag
+		bne	.CPUOther
 		
 		lis	r0,CPUF_604E@h
 		stw	r0,4(r29)
+		b	.NxtGITag
+		
+.CPUOther:	bl	.CPUFromPVR
+		stw	r3,4(r29)
 		b	.NxtGITag
 		
 .CPU603E:	li	r0,CPUF_603E
@@ -3662,9 +3740,13 @@ RawDoFmtPPC:
 		mr	r9,r4
 		mr	r4,r3
 		lwz	r3,4(r9)
+		stw	r9,200(r1)
 		lwz	r9,0(r9)
 		mtctr	r9
 		bctrl
+		
+		lwz	r9,200(r1)				#PutChProc returns the new PutChData
+		stw	r3,4(r9)
 
 		epilog
 
@@ -3826,9 +3908,10 @@ WipeOut:
 IDString:	
 .byte	"$VER: powerpc.library 18.1 (20-nov-21)",0
 
+StringFormat:		.byte	"%s",0
 UnSupportedString:	.byte	"Unsupported function! Process: %s Function: %s",10,0
 
-FCausePPCInterrupt:		.byte	"FCausePPCInterrupt",0
+FCausePPCInterrupt:		.byte	"CausePPCInterrupt",0
 FRun68KLowLevel:		.byte	"Run68KLowLevel",0
 FSetExcHandler:			.byte	"SetExcHandler",0
 FRemExcHandler:			.byte	"RemExcHandler",0
