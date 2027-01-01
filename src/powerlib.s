@@ -1506,6 +1506,7 @@ CreateTaskPPC:
 		addi	r28,r1,200	
 		
 		lis	r16,1
+		li	r17,0				#notify message
 		li	r21,0				#name
 		li	r22,0				#pri_flag
 		li	r23,0				#default pri
@@ -1541,34 +1542,25 @@ CreateTaskPPC:
 .ErrorCreate:	li	r3,0
 		b	.ExitCreate		
 		
+#	The process can have ended already. Only touch the pseudo task when it is
+#	still in the list. The caller gets its address either way, as with WarpOS.
+
 .CorrectCreate:	mr	r29,r3
-		mr	r3,r25				#pseudo task
+		CALLOS	r31,Disable
 		
-		lwz	r28,LN_NAME(r29)
-		stw	r28,LN_NAME(r3)
-		la	r28,pr_MsgPort(r29)
-		stw	r28,TASKPPC_MSGPORT(r3)
-		li	r28,NT_PPCTASK
-		stb	r28,LN_TYPE(r3)
-		stw	r29,TASKPPC_TASKPTR(r3)
-		mr	r28,r3
-		li	r0,(TC_SIZE/4)-3
-		mfctr	r4
-		la	r29,8(r29)
-		la	r3,8(r3)
-		mtctr	r0
-
-.CopyTask2:	lwzu	r0,4(r29)
-		stwu	r0,4(r3)
-		bdnz	.CopyTask2
-
-		mtctr	r4
+		mr	r4,r25
+		li	r5,0
+		bl	.FindPseudo
+		mr.	r3,r3
+		beq	.AlreadyGone
 		
-		la	r4,libwarp_TaskList(r30)
-		mr	r5,r28
-		CALLOS	r31,AddTail
-
-		mr	r3,r28		
+		stw	r24,PSEUDO_PROCESS(r25)
+		mr	r4,r25
+		mr	r5,r29
+		bl	.FillPseudo
+		
+.AlreadyGone:	CALLOS	r31,Enable
+		mr	r3,r25
 
 .ExitCreate:	lwz	r16,0(r13)
 		lwz	r17,4(r13)
@@ -1607,10 +1599,23 @@ CreateTaskPPC:
 		mr.	r22,r3				#PP struct
 		beq	.FreePseudo
 		
+		stw	r25,NEWPROC_PSEUDO(r22)
+		stw	r22,PSEUDO_PARAMS(r25)
+		stw	r21,LN_NAME(r25)
+		stw	r17,TASKPPC_MESSAGERIP(r25)
+		li	r0,NT_PPCTASK
+		stb	r0,LN_TYPE(r25)
+		
+		CALLOS	r31,Disable			#In the list before the process can run
+		la	r4,libwarp_TaskList(r30)
+		mr	r5,r25
+		CALLOS	r31,AddTail
 		lhz	r29,lib_OpenCnt(r30)
 		addi	r29,r29,1
 		sth	r29,lib_OpenCnt(r30)
+		CALLOS	r31,Enable
 		
+		mr	r3,r22
 		stw	r24,PP_CODE(r3)
 		li	r0,PPF_LINEAR
 		stw	r0,PP_FLAGS(r3)
@@ -1654,7 +1659,7 @@ CreateTaskPPC:
 				
 		lwz	r20,libwarp_IDOS(r30)
 		CALLOS	r20,CreateNewProcTags
-		mr.	r3,r3
+		mr.	r24,r3
 		beq	.NoProcess
 
 		ldaddr	r9,WipeOut
@@ -1673,9 +1678,13 @@ CreateTaskPPC:
 				
 		b	.CorrectCreate	
 		
-.NoProcess:	lhz	r29,lib_OpenCnt(r30)
+.NoProcess:	CALLOS	r31,Disable
+		mr	r4,r25
+		CALLOS	r31,Remove
+		lhz	r29,lib_OpenCnt(r30)
 		subi	r29,r29,1
 		sth	r29,lib_OpenCnt(r30)
+		CALLOS	r31,Enable
 		mr	r4,r22
 		CALLOS	r31,FreeVec
 		
@@ -1683,6 +1692,120 @@ CreateTaskPPC:
 		CALLOS	r31,FreeVec
 		b	.ErrorCreate
 		
+#******************************************************
+
+#	Pseudo tasks are in libwarp_TaskList. It is only read or changed between
+#	Disable() and Enable(). PSEUDO_PARAMS is only set by CreateTaskPPC().
+
+.FindPseudo:						#r4 = pseudo task, or 0 and r5 = process
+		lwz	r3,libwarp_TaskList(r30)
+.NextPseudo:	lwz	r6,LN_SUCC(r3)
+		mr.	r6,r6
+		beq	.NoPseudo
+		mr.	r4,r4
+		beq	.TestProcess
+		cmpw	r3,r4
+		beqlr
+		b	.SkipPseudo
+		
+.TestProcess:	lwz	r0,PSEUDO_PROCESS(r3)
+		cmpw	r0,r5
+		beqlr
+.SkipPseudo:	mr	r3,r6
+		b	.NextPseudo
+		
+.NoPseudo:	li	r3,0
+		blr
+
+#******************************************************
+
+.FillPseudo:						#r4 = pseudo task, r5 = task to copy
+		lwz	r0,LN_NAME(r5)
+		stw	r0,LN_NAME(r4)
+		la	r0,pr_MsgPort(r5)
+		stw	r0,TASKPPC_MSGPORT(r4)
+		li	r0,NT_PPCTASK
+		stb	r0,LN_TYPE(r4)
+		stw	r5,TASKPPC_TASKPTR(r4)
+		li	r0,(TC_SIZE/4)-3
+		mtctr	r0
+		la	r6,8(r5)
+		la	r7,8(r4)
+.CopyTask:	lwzu	r0,4(r6)
+		stwu	r0,4(r7)
+		bdnz	.CopyTask
+		blr
+
+#******************************************************
+
+.SweepPseudo:						#r4 = process. Frees what FindTaskPPC() made for it
+		prolog
+		
+		stwu	r29,-4(r13)
+		stwu	r28,-4(r13)
+		
+		mr	r29,r4
+		
+.NextSweep:	CALLOS	r31,Disable
+		
+		lwz	r28,libwarp_TaskList(r30)
+.TestSweep:	lwz	r6,LN_SUCC(r28)
+		mr.	r6,r6
+		beq	.EndSweep
+		lwz	r0,PSEUDO_PROCESS(r28)
+		cmpw	r0,r29
+		bne	.SkipSweep
+		lwz	r0,PSEUDO_PARAMS(r28)
+		cmpwi	r0,0
+		beq	.DoSweep
+.SkipSweep:	mr	r28,r6
+		b	.TestSweep
+		
+.DoSweep:	mr	r4,r28
+		CALLOS	r31,Remove
+		CALLOS	r31,Enable
+		mr	r4,r28
+		CALLOS	r31,FreeVec
+		b	.NextSweep
+		
+.EndSweep:	CALLOS	r31,Enable
+		
+		lwz	r28,0(r13)
+		lwz	r29,4(r13)
+		addi	r13,r13,8
+		
+		epilog
+
+#******************************************************
+
+.FreePseudoTask:					#r4 = unlinked pseudo task. Frees it and sends the notify message
+		prolog
+		
+		stwu	r29,-4(r13)
+		stwu	r28,-4(r13)
+		
+		mr	r29,r4
+		lwz	r28,TASKPPC_MESSAGERIP(r29)
+		
+		lwz	r4,PSEUDO_PARAMS(r29)
+		CALLOS	r31,FreeVec
+		mr	r4,r29
+		CALLOS	r31,FreeVec
+		
+		mr.	r28,r28
+		beq	.NoNotify
+		lwz	r4,MN_REPLYPORT(r28)
+		mr.	r4,r4
+		beq	.NoNotify
+		mr	r5,r28
+		CALLOS	r31,PutMsg
+		
+.NoNotify:	lwz	r28,0(r13)
+		lwz	r29,4(r13)
+		addi	r13,r13,8
+		
+		epilog
+
 #******************************************************
 
 NewProc:	prolog
@@ -1700,10 +1823,52 @@ NewProc:	prolog
 		CALLOS	r29,GetEntryData
 		mr	r28,r3
 		
+		li	r4,0
+		CALLOS	r31,FindTask
+		mr	r29,r3
+		
+		CALLOS	r31,Disable
+		lwz	r4,NEWPROC_PSEUDO(r28)
+		stw	r1,PSEUDO_STACK(r4)		#For DeleteTaskPPC() on itself
+		lwz	r0,PSEUDO_PROCESS(r4)
+		cmpwi	r0,0
+		bne	.IsFilled			#CreateTaskPPC() was first
+		stw	r29,PSEUDO_PROCESS(r4)
+		mr	r5,r29
+		bl	.FillPseudo
+.IsFilled:	CALLOS	r31,Enable
+		
+		mr	r3,r28
 		bl	.StartProc
-				
-		mr	r4,r28
-		CALLOS	r31,FreeVec
+		
+		lwz	r29,NEWPROC_PSEUDO(r28)
+		
+.EndProc:	CALLOS	r31,Disable			#r29 = pseudo task
+		
+		mr	r4,r29
+		li	r5,0
+		bl	.FindPseudo
+		mr.	r3,r3
+		bne	.StillListed
+		
+		CALLOS	r31,Enable			#DeleteTaskPPC() is about to remove this process
+.WaitForEnd:	li	r4,0
+		CALLOS	r31,Wait
+		b	.WaitForEnd
+		
+.StillListed:	mr	r4,r29
+		CALLOS	r31,Remove
+		lhz	r9,lib_OpenCnt(r30)
+		subi	r9,r9,1
+		sth	r9,lib_OpenCnt(r30)
+		CALLOS	r31,Enable
+		
+		lwz	r4,PSEUDO_PROCESS(r29)
+		bl	.SweepPseudo
+		mr	r4,r29
+		bl	.FreePseudoTask
+		
+		li	r3,0
 		
 		lwz	r28,0(r13)
 		lwz	r29,4(r13)
@@ -1765,6 +1930,9 @@ NewProc:	prolog
 		rlwinm	r16,r9,0,0,27
 		b	.DoNextTag
 		
+.tagNOTIFYMSG:	lwz	r17,4(r26)
+		b	.DoNextTag
+		
 .tagREGR2:	mr.	r25,r25
 		bne	.DoNextTag
 		lwz	r0,4(r26)
@@ -1809,47 +1977,83 @@ DeleteTaskPPC:
 		stwu	r31,-4(r13)
 		stwu	r30,-4(r13)
 		stwu	r29,-4(r13)
+		stwu	r28,-4(r13)
 		stwu	r27,-4(r13)
 
 		mr	r30,r3
-	
-		lhz	r29,lib_OpenCnt(r30)
-		lwz	r31,libwarp_IExec(r30)
-		subi	r29,r29,1
-		sth	r29,lib_OpenCnt(r30)
-		
 		mr	r29,r4
-		la	r4,libwarp_TaskList(r30)
-		CALLOS	r31,GetHead
-		mr.	r4,r3
-		beq	.LEmpty
+		lwz	r31,libwarp_IExec(r30)
 		
-.ReTestList:	cmpw	r4,r29
-		beq	.PseudoTask
+		li	r4,0
+		CALLOS	r31,FindTask
+		mr	r27,r3
 		
-		CALLOS	r31,GetSucc
-		mr.	r4,r3
-		beq	.LEmpty
-		b	.ReTestList
+		CALLOS	r31,Disable
 		
-.PseudoTask:	lwz	r29,TASKPPC_TASKPTR(r4)
-		mr	r27,r4		
+		mr	r4,r29					#0 is the calling task
+		mr	r5,r27
+		bl	.FindPseudo
+		mr.	r3,r3
+		bne	.FoundPseudo
+		
+.NotListed:	CALLOS	r31,Enable
+		mr.	r29,r29					#Not in the list: it has ended already
+		bne	.DeleteDone
+		li	r4,0
+		CALLOS	r31,DeleteTask
+		b	.DeleteDone
+		
+.FoundPseudo:	lwz	r28,PSEUDO_PROCESS(r3)
+		mr.	r28,r28					#CreateTaskPPC() is still busy with it
+		beq	.NotListed
+		mr	r29,r3
+		lwz	r0,PSEUDO_PARAMS(r29)
+		cmpwi	r0,0
+		beq	.UnlinkPseudo
+		cmpw	r28,r27
+		beq	.DeleteSelf
+		
+		lhz	r9,lib_OpenCnt(r30)
+		subi	r9,r9,1
+		sth	r9,lib_OpenCnt(r30)
+		
+.UnlinkPseudo:	mr	r4,r29
 		CALLOS	r31,Remove
+		CALLOS	r31,Enable
 		
-		mr	r4,r27
-		CALLOS	r31,FreeVec
+		cmpw	r28,r27
+		bne	.DeleteOther
 		
-.LEmpty:	mr	r4,r29
-		CALLOS	r31,DeleteTask				#Needs adjustment to Pseudo task
+		mr	r4,r28					#Not made by CreateTaskPPC()
+		bl	.SweepPseudo
+		mr	r4,r29
+		bl	.FreePseudoTask
+		li	r4,0
+		CALLOS	r31,DeleteTask
+		b	.DeleteDone
+		
+.DeleteOther:	mr	r4,r28
+		CALLOS	r31,DeleteTask
+		mr	r4,r28
+		bl	.SweepPseudo
+		mr	r4,r29
+		bl	.FreePseudoTask
 
-		lwz	r27,0(r13)
-		lwz	r29,4(r13)
-		lwz	r30,8(r13)
-		lwz	r31,12(r13)
-		addi	r13,r13,16
+.DeleteDone:	lwz	r27,0(r13)
+		lwz	r28,4(r13)
+		lwz	r29,8(r13)
+		lwz	r30,12(r13)
+		lwz	r31,16(r13)
+		addi	r13,r13,20
 		
 		epilog
 		
+.DeleteSelf:	CALLOS	r31,Enable			#Go back to the end of NewProc
+		lwz	r1,PSEUDO_STACK(r29)
+		lwz	r13,0(r1)
+		subi	r13,r13,32				#prolog (16) + 4 registers
+		b	.EndProc
+
 #********************************************************************************************
 
 FindTaskPPC:
@@ -1863,61 +2067,56 @@ FindTaskPPC:
 		
 		mr	r30,r3
 		
-		mr	r5,r4
-		mr.	r28,r4
+		mr	r28,r4
 		lwz	r31,libwarp_IExec(r30)
-		la	r4,libwarp_TaskList(r30)
-		bne	.NoSelf
 		
-		mr	r4,r28
+		li	r4,0
 		CALLOS	r31,FindTask
 		mr	r29,r3
 		
-		la	r4,libwarp_TaskList(r30)		#Look for the task itself. Names are not unique
-		CALLOS	r31,GetHead
+		CALLOS	r31,Disable
 		
-.NextSelf:	mr.	r3,r3
+		mr.	r28,r28
+		beq	.FindSelf
+		
+		la	r4,libwarp_TaskList(r30)
+		mr	r5,r28
+		CALLOS	r31,FindName
+		mr	r28,r3
+		b	.FindDone
+		
+.FindSelf:	lwz	r28,libwarp_TaskList(r30)		#Look for the task itself. Names are not unique
+.NextSelf:	lwz	r4,LN_SUCC(r28)
+		mr.	r4,r4
 		beq	.NewSelf
-		lwz	r0,TASKPPC_TASKPTR(r3)
+		lwz	r0,TASKPPC_TASKPTR(r28)
 		cmpw	r0,r29
-		beq	.NoSelf2
-		mr	r4,r3
-		CALLOS	r31,GetSucc
+		bne	.SkipSelf
+		lwz	r0,PSEUDO_PROCESS(r28)
+		cmpw	r0,r29
+		beq	.FindDone
+.SkipSelf:	mr	r28,r4
 		b	.NextSelf
 		
-.NoSelf:	CALLOS	r31,FindName
-		b	.NoSelf2
+.NewSelf:	CALLOS	r31,Enable
 		
-.NewSelf:	loadreg	r5,MEMF_SHARED|MEMF_CLEAR
+		loadreg	r5,MEMF_SHARED|MEMF_CLEAR
 		li	r4,TASKPPC_SIZE+TASKPTR_SIZE
 		CALLOS	r31,AllocVec
-		mr.	r3,r3
+		mr.	r28,r3
 		beq	.NoSelf2
 		
-		lwz	r28,LN_NAME(r29)
-		stw	r28,LN_NAME(r3)
-		la	r28,pr_MsgPort(r29)
-		stw	r28,TASKPPC_MSGPORT(r3)
-		li	r28,NT_PPCTASK
-		stb	r28,LN_TYPE(r3)
-		stw	r29,TASKPPC_TASKPTR(r3)
-		mr	r28,r3
+		stw	r29,PSEUDO_PROCESS(r28)
+		mr	r4,r28
+		mr	r5,r29
+		bl	.FillPseudo
 		
-		li	r0,(TC_SIZE/4)-3
-		mfctr	r5
-		la	r29,8(r29)
-		la	r3,8(r3)
-		mtctr	r0
-.CopyTask:	lwzu	r0,4(r29)
-		stwu	r0,4(r3)
-		bdnz	.CopyTask
-		
-		mtctr	r5
-		
-		mr	r5,r28
+		CALLOS	r31,Disable
 		la	r4,libwarp_TaskList(r30)
+		mr	r5,r28
 		CALLOS	r31,AddTail
 		
+.FindDone:	CALLOS	r31,Enable
 		mr	r3,r28
 		
 .NoSelf2:	lwz	r27,0(r13)
@@ -3939,7 +4138,7 @@ JumpTable:
 .long	.tagCODE,.DoNextTag,.tagNAME,.tagPRI,.tagSTACKSIZE
 .long	.tagREGR2,.tagREG,.tagREG,.tagREG,.tagREG,.tagREG,.tagREG,.tagREG,.tagREG
 .long	.DoNextTag,.tagMOTHERPRI,.DoNextTag,.DoNextTag,.tagNICE,.tagINHERITR2,.DoNextTag
-.long	.DoNextTag
+.long	.tagNOTIFYMSG
 
 GetInfoTable:
 .long	.tagCPU,.tagPVR,.tagICACHE,.tagDCACHE,.tagPAGETABLE,.tagTABLESIZE
