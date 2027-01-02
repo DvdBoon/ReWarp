@@ -39,8 +39,8 @@ gets signal 0x1000 from `SignalPPC`, so the signal has to reach the task itself.
 
 18.13 passed `ctest`, `tasktest DELETE` and `warptest` on the X5000, and the sound of Wipeout
 2097 plays in a window and in full screen. The game also exits cleanly through its QUIT menu,
-although it sends the signal and does not wait for the sound task to end. Not tested yet:
-starting the game a second time.
+although it sends the signal and does not wait for the sound task to end. Three starts in one
+session all worked, with sound.
 
 ### The two lists
 
