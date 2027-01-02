@@ -37,6 +37,10 @@ priority, the same task as `Process` once `CreateTaskPPC` is done. Until 18.12 i
 creating task for `wo2097_mixer` (Wipeout 2097). That task waits in `WaitTime` and ends when it
 gets signal 0x1000 from `SignalPPC`, so the signal has to reach the task itself.
 
+18.13 passed `ctest`, `tasktest DELETE` and `warptest` on the X5000, and the sound of Wipeout
+2097 plays in a window and in full screen. Not tested yet: whether the sound task ends cleanly
+when the game quits. The game sends the signal and does not wait for the task to end.
+
 ### The two lists
 
 `TaskList` holds the structures, `PseudoTaskList` holds their TaskPtr nodes. Both change
