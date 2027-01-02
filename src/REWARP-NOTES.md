@@ -97,6 +97,47 @@ queue of a semaphore would leave the semaphore broken. Nothing is freed under `D
 - A program must call `WaitForPPC` before it ends. WarpOS asks for this too.
 - PPF_THROW is refused with error 3, because ReWarp has no exception handlers.
 
+## Run68K and WaitFor68K (run68k.c, runppc.c)
+
+- The 68k registers are written to and read from the emulator workspace (`EmuWS` in ExecBase).
+  Its old contents are put back afterwards. Only D0 comes back as the result of `EmulateTags`.
+- Stack arguments start at offset 24 from PP_StackPtr. The size is rounded up to 4 bytes.
+  The 68k function finds the first one at 4(sp).
+- `EmulateTags` puts its own data between the PowerPC stack and the 68k stack, so the arguments
+  cannot be placed from C. `StackStubs` holds a small piece of 68k code that copies them on the
+  68k stack, loads D0 to A6 and calls the function:
+
+        lea     -size(sp),sp
+        movea.l sp,a1
+        movea.l 4(a6),a0
+        move.l  8(a6),d0
+  loop: move.l  (a0)+,(a1)+
+        subq.l  #1,d0
+        bne.s   loop
+        pea     back(pc)
+        move.l  (a6),-(sp)
+        movem.l 12(a6),d0-a5
+        movea.l 68(a6),a6
+        rts
+  back: lea     size(sp),sp
+        rts
+
+- After the function no register is free, so the stub must know the size it removes. That is why
+  there are four copies, for up to 64, 512, 4096 and 32752 bytes. A larger area gives error 3.
+  ET_StackPtr of `EmulateTags` was not used: it needs a separate stack for each call.
+- An asynchronous call uses the same code as an asynchronous `RunPPC`: a new process, a copy of
+  the arguments, one call at a time for each caller. `RunPPC` and `Run68K` are counted
+  separately (`Side` in `struct AsyncCall`). A 68k function that is called asynchronously and
+  then calls `RunPPC` runs that at once. WarpOS waits with it until `WaitFor68K`.
+- Flags other than PPF_ASYNC are ignored, as in WarpOS. Before 18.7 they gave error 3.
+- PP_Code 0 gives error 3.
+- `OpenLibrary`, `OldOpenLibrary`, `LoadSeg`, `InternalLoadSeg` and `NewLoadSeg` may load
+  PowerPC code, so the caches are cleared after them.
+- `SetJoyPortAttrsA` is refused when the longword at offset 664 of lowlevel.library is 0.
+  This check is older than the C version.
+- The entry in `powerlib.s` reads the instruction at the return address before it returns, so
+  that its address translation is loaded.
+
 ## Signals (signals.c)
 
 - `SignalPPC` and `Signal68K` accept both a TaskPPC and an OS4 or 68k task.
@@ -167,7 +208,7 @@ Both are native OS4 programs. They call ReWarp the way a WarpOS program does, th
 `warptest` is a real WarpOS program: a 68k Amiga executable with PowerPC code in it. It opens
 `powerpc.library` from the 68k side and calls the five functions that only the 68k side has
 (`AllocVec32`, `FreeVec32`, `AllocXMsg`, `FreeXMsg`, `PutXMsg`). It runs PowerPC code through
-`RunPPC`, and that code calls the library and calls back with `Run68K`. It needs version 18.6:
+`RunPPC`, and that code calls the library and calls back with `Run68K`. It needs version 18.7:
 older versions fail the checks for stack arguments and asynchronous calls.
 
 - `warptest.c` is the 68k part, `ppcpart.c` the PowerPC part. They are built with vbcc for

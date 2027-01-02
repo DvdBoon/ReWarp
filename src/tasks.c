@@ -491,7 +491,7 @@ BOOL WarpStartAsync(struct WarpBase *base, struct AsyncCall *call, const struct 
 
     base->IUtility->ClearMem(&options, sizeof(options));
     base->IExec->CopyMem(args, &options.Call, sizeof(options.Call));
-    options.Name = self->tc_Node.ln_Name ? self->tc_Node.ln_Name : "RunPPC";
+    options.Name = self->tc_Node.ln_Name ? self->tc_Node.ln_Name : "ReWarp call";
     options.MotherPri = TRUE;
     options.Async = call;
     options.StackSize = ((ULONG)self->tc_SPUpper - (ULONG)self->tc_SPLower + 15) & ~15UL;
@@ -531,6 +531,12 @@ void WarpTaskRun(struct WarpBase *base, struct WarpTask *task)
 {
     struct TaskArgs *args = task->Args;
     APTR exitCode = args->ExitCode;
+
+    if (args->Async && (args->Async->Side == SIDE_68K))
+    {
+        WarpRunCode68K(base, &args->Call);
+        return;
+    }
 
     WarpRunCode(base, &args->Call);
     if (exitCode)

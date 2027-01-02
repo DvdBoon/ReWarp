@@ -11,6 +11,7 @@ struct Msg
 };
 
 ULONG CallRun68K(struct Base *, void *) = "\tlwz\t0,-298(3)\n\tmtlr\t0\n\tblrl";
+ULONG CallWaitFor68K(struct Base *, void *) = "\tlwz\t0,-304(3)\n\tmtlr\t0\n\tblrl";
 void *CallAllocVecPPC(struct Base *, ULONG, ULONG, ULONG) = "\tlwz\t0,-322(3)\n\tmtlr\t0\n\tblrl";
 long CallFreeVecPPC(struct Base *, void *) = "\tlwz\t0,-328(3)\n\tmtlr\t0\n\tblrl";
 struct Msg *CallWaitPortPPC(struct Base *, void *) = "\tlwz\t0,-628(3)\n\tmtlr\t0\n\tblrl";
@@ -103,4 +104,45 @@ ULONG PPCAsync(struct Base *base, volatile ULONG *shared)
     }
     shared[2] = shared[1] + 1;
     return tries ? 4711 : 0;
+}
+
+ULONG PPCAsync68K(struct Base *base, ULONG *args)
+{
+    volatile ULONG *shared = (volatile ULONG *)args[13];
+    ULONG result = 0, i;
+
+    if (CallWaitFor68K(base, args) != 2)
+    {
+        result |= 1;
+    }
+    if (CallRun68K(base, args) != 0)
+    {
+        return result | 2;
+    }
+    for (i = 0; !shared[0] && (i < 100); i++)
+    {
+        CallWaitTime(base, 0, 20000);
+    }
+    if (!shared[0] || shared[2])
+    {
+        result |= 4;
+    }
+    if (CallRun68K(base, args) != 1)
+    {
+        result |= 8;
+    }
+    shared[1] = 41;
+    if (CallWaitFor68K(base, args) != 0)
+    {
+        result |= 16;
+    }
+    if ((args[5] != 1234) || (shared[2] != 42))
+    {
+        result |= 32;
+    }
+    if (CallWaitFor68K(base, args) != 2)
+    {
+        result |= 64;
+    }
+    return result;
 }

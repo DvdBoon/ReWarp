@@ -10,7 +10,7 @@ LDOPTS	= -nostdlib -Wl,-e,_start -Wl,-s
 LHA	= lha
 
 DISTRIBUTION = ReWarp.lha
-OBJS	= powerlib.o lists.o tags.o timeval.o semaphores.o memory.o messages.o signals.o tasks.o runppc.o
+OBJS	= powerlib.o lists.o tags.o timeval.o semaphores.o memory.o messages.o signals.o tasks.o runppc.o run68k.o
 POWERPC_LIB = powerpc.library
 
 $(POWERPC_LIB): $(OBJS)

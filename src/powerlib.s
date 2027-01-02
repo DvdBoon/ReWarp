@@ -62,7 +62,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		stb	r11,LN_PRI(r3)
 		stb	r0,libwarp_CacheFlag(r3)
 		lwz	r4,Data_LibBase(r5)
-		li	r0,6
+		li	r0,7
 		stw	r9,lib_IdString(r3)
 		sth	r0,lib_Revision(r3)
 		stw	r5,libwarp_IExec(r3)
@@ -900,162 +900,16 @@ CausePPCInterrupt68K:
 
 Run68K:
 		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		stwu	r27,-4(r13)
-		stwu	r26,-4(r13)
-		stwu	r25,-4(r13)
-		
-		mr	r31,r4
-		mr	r30,r3
-		li	r25,0
-		
-		lwz	r5,PP_OFFSET(r31)
-		lwz	r6,PP_FLAGS(r31)
-		lwz	r4,PP_CODE(r31)
-		
-		mr	r26,r4
-		mr	r28,r5
-		
-		lwz	r29,libwarp_IExec(r30)
-		mr.	r28,r28
-		beq	.ReturnACheck
-		
-		lwz	r27,Data_LibBase(r29)
-		cmpw	r27,r26
-		beq	.CheckExec	
-	
-		lwz	r27,libwarp_IDOS(r30)
-		lwz	r27,Data_LibBase(r27)
-		cmpw	r27,r26
-		beq	.CheckDOS
-		
-		lwz	r27,LN_NAME(r26)
-		mr.	r27,r27
-		beq	.ReturnACheck
-		loadreg	r4,0x6c6f776c
-		lwz	r27,0(r27)
-		cmpw	r4,r27
-		beq	.CheckLow		
-		
-.ReturnACheck:	lwz	r27,PP_FLAGS(r31)
-		mr.	r27,r27
-		bne	.RunError68
-		
-		li	r4,0
-		CALLOS	r29,FindTask
-		
-		lbz	r0,LN_TYPE(r3)
-		cmpwi	r0,NT_PROCESS
-		bne	.RunError68
-		
-		lwz	r28,Data_LibBase(r29)
-		lwz	r4,EmuWS(r28)
-		mr	r28,r4
-		addi	r5,r1,144
-		li	r6,128
-		CALLOS	r29,CopyMem
-		
-		la	r4,PP_FREGS(r31)
-		la	r5,REG68K_FP0(r28)
-		li	r6,64
-		CALLOS	r29,CopyMem
-		
-		la	r4,PP_REGS(r31)
-		mr	r5,r28
-		li	r6,60
-		CALLOS	r29,CopyMem
-		
-		lwz	r4,PP_CODE(r31)
-		loadreg	r27,ET_Offset
-		stw	r27,8(r1)
-		lwz	r27,PP_OFFSET(r31)
-		stw	r27,12(r1)
-		li	r27,0
-		stw	r27,16(r1)	
-		CALLOS	r29,EmulateTags
-
-		stw	r3,PP_REGS(r31)
-		la	r4,REG68K_D1(r28)
-		la	r5,PP_REGS+1*4(r31)
-		li	r6,56
-		CALLOS	r29,CopyMem
-		
-		la	r4,REG68K_FP0(r28)
-		la	r5,PP_FREGS(r31)
-		li	r6,64
-		CALLOS	r29,CopyMem
-		
-		addi	r4,r1,144
-		mr	r5,r28
-		li	r6,128
-		CALLOS	r29,CopyMem
-
-		mr.	r25,r25
-		beq	.NoCacheClear
-
-		CALLOS	r29,CacheClearU
-
-.NoCacheClear:	li	r3,PPERR_SUCCESS
-		b	.RunExit
-		
-.RunError68:	li	r3,3
-				
-.RunExit:	mr	r28,r3
-		lwz	r3,PP_REGS(r31)
-		mr	r3,r28
-		
-		lwz	r28,0(r1)
-		lwz	r25,-8(r28)
-		lwz	r26,0(r25)				#Force TBL load				
-		
-		lwz	r25,0(r13)
-		lwz	r26,4(r13)
-		lwz	r27,8(r13)
-		lwz	r28,12(r13)
-		lwz	r29,16(r13)
-		lwz	r30,20(r13)
-		lwz	r31,24(r13)
-		addi	r13,r13,28
-
+		bl	WarpRun68K
+		lwz	r4,0(r1)
+		lwz	r4,-8(r4)
+		lwz	r4,0(r4)
 		epilog
 
-.CheckExec:	lwz	r27,PP_OFFSET(r31)
-		cmpwi	r27,_LVOOpenLibrary
-		beq	.SetCFlag
-		cmpwi	r27,_LVOOldOpenLibrary
-		bne	.ReturnACheck
-.SetCFlag:	li	r25,1
-		b	.ReturnACheck
-
-.CheckDOS:	lwz	r27,PP_OFFSET(r31)
-		cmpwi	r27,_LVOLoadSeg
-		beq	.SetCFlag
-		cmpwi	r27,_LVODOSPrivate1
-		beq	.SetCFlag
-		cmpwi	r27,_LVOInternalLoadSeg
-		beq	.SetCFlag
-		cmpwi	r27,_LVONewLoadSeg
-		beq	.SetCFlag
-		b	.ReturnACheck
-		
-.CheckLow:	lwz	r27,PP_OFFSET(r31)
-		cmpwi	r27,_LVOSetJoyPortAttrsA
-		bne	.ReturnACheck
-		
-		lwz	r27,664(r26)		
-		mr.	r27,r27
-		beq	.RunError68
-		b	.ReturnACheck
-		
 #********************************************************************************************
 
 WaitFor68K:
-		li	r3,PPERR_SUCCESS
-		blr
+		CFUNC	WarpWaitFor68K
 
 #********************************************************************************************
 
@@ -2314,7 +2168,7 @@ MainName:
 .asciz	"main"
 
 IDString:	
-.asciz	"$VER: powerpc.library 18.6 (2-jan-27)"
+.asciz	"$VER: powerpc.library 18.7 (2-jan-27)"
 
 StringFormat:		.asciz	"%s"
 UnSupportedString:	.asciz	"Unsupported function! Process: %s Function: %s\n"

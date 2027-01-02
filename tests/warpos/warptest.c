@@ -41,7 +41,7 @@ void CallPutXMsg(__reg("a6") struct Library *, __reg("a0") APTR, __reg("a1") str
 #define LVOCreateMsgPortPPC -600
 #define LVODeleteMsgPortPPC -606
 
-extern ULONG PPCSum[], PPCFloat[], PPCMemory[], PPCCallback[], PPCReceive[], PPCTenArgs[], PPCAsync[];
+extern ULONG PPCSum[], PPCFloat[], PPCMemory[], PPCCallback[], PPCReceive[], PPCTenArgs[], PPCAsync[], PPCAsync68K[];
 
 static struct Library *WarpBase;
 static struct PPCArgs *args;
@@ -73,6 +73,24 @@ static int Run(APTR code, LONG offset, ULONG r3, ULONG r4)
 static ULONG Function68K(__reg("d0") ULONG a, __reg("d1") ULONG b)
 {
     return a * 3 + b;
+}
+
+static ULONG Stack68K(ULONG a, ULONG b, ULONG c)
+{
+    return a + 2 * b + 3 * c;
+}
+
+static ULONG Wait68K(__reg("a0") volatile ULONG *shared)
+{
+    int i;
+
+    shared[0] = 1;
+    for (i = 0; !shared[1] && (i < 250); i++)
+    {
+        Delay(1);
+    }
+    shared[2] = shared[1] + 1;
+    return 1234;
 }
 
 static void TestMemory(void)
@@ -186,6 +204,55 @@ static void TestAsync(void)
     Check("RunPPC works again", Run(PPCSum, 0, (ULONG)shared, 0) && (args->PP_Regs[0] == 0));
 }
 
+static void TestRun68K(void)
+{
+    static ULONG stack[6 + 200] = { 0, 0, 0, 0, 0, 0, 100, 20, 3 };
+    static volatile ULONG shared[3];
+    static const char *const names[] =
+    {
+        "WaitFor68K without a call",
+        "Run68K asynchronous",
+        "68k code runs beside the PPC code",
+        "Second Run68K is refused",
+        "WaitFor68K",
+        "WaitFor68K result",
+        "WaitFor68K only once"
+    };
+    ULONG result;
+    int good, i;
+
+    memset(args68K, 0, sizeof(*args68K));
+    args68K->PP_Code = (APTR)Stack68K;
+    args68K->PP_Stack = stack;
+    args68K->PP_StackSize = 12;
+    for (i = 1; i < 15; i++)
+    {
+        args68K->PP_Regs[i] = i * 0x01010101UL;
+    }
+    good = Run(PPCCallback, 0, (ULONG)WarpBase, (ULONG)args68K) && (args->PP_Regs[0] == 0);
+    Check("Run68K with arguments on the stack", good && (args68K->PP_Regs[0] == 149));
+    for (i = 2; i < 15; i++)
+    {
+        good = good && ((i == 8) || (i == 9) || (args68K->PP_Regs[i] == i * 0x01010101UL));
+    }
+    Check("Run68K keeps the other registers", good);
+
+    args68K->PP_StackSize = 800;
+    good = Run(PPCCallback, 0, (ULONG)WarpBase, (ULONG)args68K) && (args->PP_Regs[0] == 0);
+    Check("Run68K with a large stack area", good && (args68K->PP_Regs[0] == 149));
+
+    memset(args68K, 0, sizeof(*args68K));
+    args68K->PP_Code = (APTR)Wait68K;
+    args68K->PP_Flags = PPF_ASYNC;
+    args68K->PP_Regs[8] = (ULONG)shared;
+    good = Run(PPCAsync68K, 0, (ULONG)WarpBase, (ULONG)args68K);
+    result = args->PP_Regs[0];
+    for (i = 0; i < 7; i++)
+    {
+        Check(names[i], good && !(result & (1UL << i)));
+    }
+}
+
 static void TestMessages(void)
 {
     struct MsgPort *port = CreateMsgPort();
@@ -253,6 +320,7 @@ int main(void)
     TestRunPPC();
     TestStack();
     TestAsync();
+    TestRun68K();
     TestMessages();
 
     CloseLibrary(WarpBase);
