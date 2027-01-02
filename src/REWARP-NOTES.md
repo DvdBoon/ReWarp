@@ -80,8 +80,7 @@ queue of a semaphore would leave the semaphore broken. Nothing is freed under `D
   writes into the freed memory. `UnlinkCrashed` takes our tasks out first, in `TaskGone` and
   before `DeleteTask`. It only does that when both neighbours are mapped and point back to the
   task. The links of the task then point to itself, so a `Remove` by OS4 after it does no harm.
-- This is a suspected cause of the hang of the X5000 at a second crash in one session. It is not
-  proven.
+- It is a suspected cause of the hang described in "Hang after several crashes", not a proven one.
 - When the killed task holds `TaskSem` or `MemSem`, `TaskGone` leaves everything as it is.
   Waiting for a semaphore of a task that is gone would stop the system.
 - If the program that waits for the notify message was killed first, its port no longer has a
@@ -209,6 +208,26 @@ PowerPC code of a WarpOS program. The handler runs in supervisor mode, like an i
   an exception.
 - PID1 and PID2 exist only on the e500v1 and e500v2 (PVR 0x8020 and 0x8021, A1222). The e5500
   of the X5000 does not have them, so there only PID0 is used.
+
+### Hang after several crashes
+
+An X5000 hangs when a few programs crash and are killed in one session. This also happens
+without ReWarp, so the cause is most likely in OS4. Results of 2 January 2027:
+
+| Test | Uses ReWarp | Result in one session |
+| --- | --- | --- |
+| `crashtest` | no | hangs at the third crash |
+| `crashtest TRAP` | no, but it has a task trap of its own | survives two kills, hangs at the third |
+| `aligntest BADJUMP`, 18.11 | yes | first run passes, hangs at the second while the crash window opens |
+
+To repeat it: restart, run `crashtest`, choose Kill in the crash window, and do this again
+without a restart. `crashtest` starts a child process with `NP_Child` that jumps to 0x0badc0d0.
+ReWarp 18.11 was installed, but `crashtest` does not open powerpc.library.
+
+A possible cause, from the exec 53.98 source: Reaper.task links a crashed task in a local list
+through its `tc_Node`. A kill does not take it out, and `RemTask` skips its own `Remove` for
+`TS_CRASHED`. The next crash then writes into the freed task. It is not known if the current
+OS4 still does this. A serial debug log would show how far OS4 gets.
 
 ### Not tested yet
 
