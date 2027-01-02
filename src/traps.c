@@ -1,5 +1,4 @@
 #include <exec/interrupts.h>
-#include <exec/memory.h>
 
 #include "warpbase.h"
 
@@ -28,18 +27,6 @@
 #define SINGLE_HIDDEN       0x00800000
 #define EXPONENT_OFFSET     896
 #define SMALLEST_DENORMAL   874
-
-static struct MMUIFace *IMMU;
-
-void WarpTrapInit(struct WarpBase *base)
-{
-    IMMU = (struct MMUIFace *)base->IExec->GetInterface(base->SysLib, "MMU", 1, NULL);
-}
-
-BOOL WarpIsMapped(APTR address)
-{
-    return IMMU && !(IMMU->GetMemoryAttrs(address, 0) & MEMATTRF_NOT_MAPPED);
-}
 
 static ULONG Load(ULONG address)
 {

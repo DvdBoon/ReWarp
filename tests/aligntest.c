@@ -20,6 +20,7 @@
 #define OFFSETS             72
 #define LINE_TEST_SIZE      512
 #define SECONDS_TO_WAIT     15
+#define SECONDS_TO_KILL     120
 
 #define LVO(base, offset) (*(APTR *)((UBYTE *)(base) + (offset) + 2))
 
@@ -260,7 +261,7 @@ static void BadJump(void)
     ((void (*)(void))0x0badc0d0)();
 }
 
-static BOOL RunTask(APTR code)
+static BOOL RunTask(APTR code, ULONG seconds)
 {
     struct TagItem tags[] =
     {
@@ -278,7 +279,7 @@ static BOOL RunTask(APTR code)
         return FALSE;
     }
 
-    for (ULONG i = 0; i < SECONDS_TO_WAIT * 10; i++)
+    for (ULONG i = 0; i < seconds * 10; i++)
     {
         if (IExec->GetMsg(port))
         {
@@ -365,10 +366,17 @@ int main(int argc, char **argv)
         if (badJump)
         {
             printf("A PPC task now makes a wrong jump. The system must report a crash in\n"
-                   "\"aligntest task\" and go on working. The prompt does not come back, because\n"
-                   "OS4 keeps this program until the crashed task is gone.\n");
+                   "\"aligntest task\" and go on working. Kill that task in the crash window\n"
+                   "within %d seconds.\n", SECONDS_TO_KILL);
         }
-        if (RunTask(badJump ? (APTR)BadJump : (APTR)Child) && finished)
+        BOOL ended = RunTask(badJump ? (APTR)BadJump : (APTR)Child,
+                             badJump ? SECONDS_TO_KILL : SECONDS_TO_WAIT);
+        if (ended && badJump)
+        {
+            printf("ReWarp cleaned up the killed task: passed\n");
+            result = RETURN_OK;
+        }
+        else if (ended && finished)
         {
             result = ShowResults();
         }
@@ -376,7 +384,7 @@ int main(int argc, char **argv)
         {
             printf("The PPC task stopped at: %s\n", current);
             printf("Its memory stays allocated. Restart the computer before the next test.\n");
-            return badJump ? RETURN_OK : RETURN_FAIL;
+            return RETURN_FAIL;
         }
     }
 

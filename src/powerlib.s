@@ -62,7 +62,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		stb	r11,LN_PRI(r3)
 		stb	r0,libwarp_CacheFlag(r3)
 		lwz	r4,Data_LibBase(r5)
-		li	r0,10
+		li	r0,11
 		stw	r9,lib_IdString(r3)
 		sth	r0,lib_Revision(r3)
 		stw	r5,libwarp_IExec(r3)
@@ -298,8 +298,6 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		li	r14,MACHF_PPC400LIKE
 		stw	r14,libwarp_MachineFlag(r31)
 		mr	r22,r31
-		mr	r3,r31
-		bl	WarpTrapInit
 		b	.ErrorIntExp
 		
 #********************************************************************************************		
@@ -308,8 +306,6 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		li	r14,MACHF_PPC500LIKE
 		stw	r14,libwarp_MachineFlag(r31)
 		mr	r22,r31
-		mr	r3,r31
-		bl	WarpTrapInit
 		b	.ErrorIntExp
 		
 #********************************************************************************************
@@ -399,9 +395,8 @@ ExceptionHandler:
 		rlwinm.	r7,r9,0,0,19
 		li	r3,0
 		beq	.ExcExit
-		li	r10,0
 		
-.SearchTLB:	lis	r7,WarpLibBase@ha
+		lis	r7,WarpLibBase@ha
 		lwz	r7,WarpLibBase@l(r7)
 		lwz	r7,libwarp_MachineFlag(r7)
 		cmpwi	r7,MACHF_PPC500LIKE
@@ -412,33 +407,22 @@ ExceptionHandler:
 		tlbre	r5,r7,2
 		ori	r5,r5,TLB_UX|TLB_SX
 		tlbwe 	r5,r7,2		
+		lis	r7,LastMiss@ha
+		stw	r3,LastMiss@l(r7)
 		li	r3,1
 		blr
 		
 #***********************************************
 
 .NotInTLB:	li	r3,0
-		mr.	r10,r10
-		bne	.ExcExit
-		
-		stwu	r1,-32(r1)
-		mflr	r0
-		stw	r0,36(r1)
-		stw	r9,8(r1)
-		mr	r3,r9
-		bl	WarpIsMapped
-		mr	r4,r3
-		lwz	r9,8(r1)
-		lwz	r0,36(r1)
-		mtlr	r0
-		addi	r1,r1,32
-		
-		li	r3,0
-		mr.	r4,r4
+		lis	r7,LastMiss@ha
+		lwz	r8,LastMiss@l(r7)
+		cmplw	r8,r9
+		stw	r3,LastMiss@l(r7)
 		beq	.ExcExit
-		lwz	r7,0(r9)				#Force TLB update
-		li	r10,1
-		b	.SearchTLB
+		stw	r9,LastMiss@l(r7)
+		li	r3,1
+		blr
 		
 #***********************************************
 	
@@ -480,6 +464,8 @@ ExceptionHandler:
 		mtspr	MAS3,r4
 		isync
 		tlbwe	r0,r0,0					#Should be tlbwe in BookE
+		lis	r7,LastMiss@ha
+		stw	r3,LastMiss@l(r7)
 		li	r3,1
 		blr
 		
@@ -2161,7 +2147,7 @@ MainName:
 .asciz	"main"
 
 IDString:	
-.asciz	"$VER: powerpc.library 18.10 (2-jan-27)"
+.asciz	"$VER: powerpc.library 18.11 (2-jan-27)"
 
 StringFormat:		.asciz	"%s"
 UnSupportedString:	.asciz	"Unsupported function! Process: %s Function: %s\n"
@@ -2409,6 +2395,8 @@ CausePPCInterrupt:		jmp CausePPCInterrupt68K
 
 		.section .sbss,"aw",@nobits
 		.align 4
+		.global	WarpLibBase
 WarpLibBase:	.space 4
+LastMiss:	.space 4
 
 #********************************************************************************************

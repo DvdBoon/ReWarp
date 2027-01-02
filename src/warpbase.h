@@ -92,6 +92,8 @@ struct Regs68K
 _Static_assert(offsetof(struct Regs68K, A0) == 32, "Regs68K.A0");
 _Static_assert(offsetof(struct Regs68K, A6) == 56, "Regs68K.A6");
 
+extern struct WarpBase *WarpLibBase;
+
 ULONG WarpWaitTime(struct WarpBase *base, ULONG signals, ULONG microseconds);
 
 APTR WarpAllocAligned(struct WarpBase *base, ULONG size, ULONG flags, ULONG alignment);

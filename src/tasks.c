@@ -175,6 +175,18 @@ static struct WarpTask *FindByProcess(struct WarpBase *base, const struct Task *
     return NULL;
 }
 
+static struct WarpTask *FindById(struct WarpBase *base, ULONG id)
+{
+    for (struct WarpTask *task = FirstTask(base); NextTask(task); task = NextTask(task))
+    {
+        if (task->Id == id)
+        {
+            return task;
+        }
+    }
+    return NULL;
+}
+
 static void AddToLists(struct WarpBase *base, struct WarpTask *task)
 {
     task->Id = ++base->LastTaskId;
@@ -406,6 +418,8 @@ static BOOL SameName(CONST_STRPTR a, CONST_STRPTR b)
     return *a == *b;
 }
 
+static void TaskGone(int32 result, int32 id, struct ExecBase *sysBase);
+
 static struct Task *StartProcess(struct WarpBase *base, const struct TaskOptions *options,
                                  LONG pri, struct TaskArgs *args)
 {
@@ -417,6 +431,8 @@ static struct Task *StartProcess(struct WarpBase *base, const struct TaskOptions
         { NP_Priority,  (ULONG)pri },
         { NP_EntryData, (ULONG)args },
         { NP_Child,     TRUE },
+        { NP_FinalCode, (ULONG)TaskGone },
+        { NP_FinalData, args->Task->Id },
         { TAG_DONE,     0 }
     };
 
@@ -587,6 +603,15 @@ static void EndTaskMemory(struct WarpBase *base, const struct WarpTask *task, st
     base->IExec->ReleaseSemaphore(&base->MemSem);
 }
 
+static void CleanUpTask(struct WarpBase *base, struct WarpTask *task, struct Task *process)
+{
+    WarpRestoreStack(base, process, NULL);
+    WarpFreeStacks(base, process, NULL);
+    EndTaskMemory(base, task, process);
+    FreeFoundTasks(base, process);
+    FreeTask(base, task);
+}
+
 void WarpTaskEnd(struct WarpBase *base, struct WarpTask *task)
 {
     struct ExecIFace *IExec = base->IExec;
@@ -605,11 +630,42 @@ void WarpTaskEnd(struct WarpBase *base, struct WarpTask *task)
         IExec->Wait(0);
     }
 
-    WarpRestoreStack(base, self, NULL);
-    WarpFreeStacks(base, self, NULL);
-    EndTaskMemory(base, task, self);
-    FreeFoundTasks(base, self);
-    FreeTask(base, task);
+    CleanUpTask(base, task, self);
+}
+
+static void TaskGone(int32 result, int32 id, struct ExecBase *sysBase)
+{
+    (void)result;
+    (void)sysBase;
+
+    struct WarpBase *base = WarpLibBase;
+    struct Task *process = NULL;
+
+    base->IExec->Disable();
+    struct WarpTask *task = FindById(base, id);
+    if (task)
+    {
+        process = task->Process;
+    }
+    base->IExec->Enable();
+
+    if (!process || (base->TaskSem.ss_Owner == process) || (base->MemSem.ss_Owner == process))
+    {
+        return;
+    }
+
+    LockLists(base);
+    task = FindById(base, id);
+    if (task)
+    {
+        RemoveFromLists(base, task);
+    }
+    UnlockLists(base);
+
+    if (task)
+    {
+        CleanUpTask(base, task, process);
+    }
 }
 
 static void DeleteProcess(struct WarpBase *base, struct WarpTask *task, struct Task *process)
@@ -719,17 +775,8 @@ struct WarpTask *WarpFindTask(struct WarpBase *base, CONST_STRPTR name)
 
 struct WarpTask *WarpFindTaskByID(struct WarpBase *base, ULONG id)
 {
-    struct WarpTask *found = NULL;
-
     base->IExec->Disable();
-    for (struct WarpTask *task = FirstTask(base); NextTask(task); task = NextTask(task))
-    {
-        if (task->Id == id)
-        {
-            found = task;
-            break;
-        }
-    }
+    struct WarpTask *found = FindById(base, id);
     base->IExec->Enable();
 
     return found;

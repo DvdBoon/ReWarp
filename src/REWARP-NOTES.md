@@ -69,6 +69,16 @@ queue of a semaphore would leave the semaphore broken. Nothing is freed under `D
   hold `MemSem` itself, and a new process at the same address keeps its memory. A task that
   is deleted while it waits for `MemSem` still stays in the queue.
 - A task that is not listed has already ended and is left alone.
+- A task that OS4 removes itself, such as with Kill in the crash window, never reaches
+  `WarpTaskEnd`. dos.library then calls `TaskGone` (`NP_FinalCode`) in the process that removes
+  it. It does the same clean-up, so the notify message is still sent and the library is closed.
+- `TaskGone` is also called after a normal end and after `DeleteTaskPPC`. The task is then no
+  longer listed, so it does nothing. It gets the ID and not the address, because an address can
+  be used again. The library is never unloaded, so the call is always safe.
+- When the killed task holds `TaskSem` or `MemSem`, `TaskGone` leaves everything as it is.
+  Waiting for a semaphore of a task that is gone would stop the system.
+- If the program that waits for the notify message was killed first, its port no longer has a
+  task. ReWarp can not see that and still sends the message.
 
 ### FindTaskPPC
 
@@ -184,9 +194,12 @@ PowerPC code of a WarpOS program. The handler runs in supervisor mode, like an i
 ### Code in memory that is not executable
 
 - On the 4xx and 5xx CPUs the handler sets the execute bits in the TLB entry of the page.
-- It searches the TLB first. Only when the page is not in it, `WarpIsMapped` asks OS4 if the
-  page exists, and then it is read to get it in the TLB. So a jump to an address without memory
-  gives a normal crash of the program, not one in the handler.
+- When the page is not in the TLB, the handler lets the instruction run once more, so that the
+  CPU or OS4 loads the entry. `LastMiss` holds that address. If the same address is missing
+  again, the handler refuses it and OS4 reports the crash of the program.
+- The handler makes no OS4 calls. Version 18.9 and 18.10 called `GetMemoryAttrs` here. In the
+  old exec source that takes a lock and changes the supervisor state, which is not safe inside
+  an exception.
 - PID1 and PID2 exist only on the e500v1 and e500v2 (PVR 0x8020 and 0x8021, A1222). The e5500
   of the X5000 does not have them, so there only PID0 is used.
 
@@ -278,7 +291,7 @@ These are native OS4 programs. They call ReWarp the way a WarpOS program does, t
 - `tasktest DELETE` also deletes a task that is still running.
 
 - `aligntest` does every float load and store on addresses that are not aligned, also over the end of a page, and checks the result. Start it without arguments from a shell. It needs version 18.9. The column "handled" is the number of times ReWarp's handler did the work, and "wrong" must be 0 everywhere. When all "handled" numbers are 0, the CPU did everything itself and the handler was not tested. The last lines show what `dcbz` clears.
-- `aligntest BADJUMP` lets a task jump to an address without memory. OS4 must report a crash in "aligntest task" and go on working. Restart the computer after it. The prompt does not come back and the shell reports unfreed signals. PPC tasks are made with `NP_Child`, because their code is in the program that started them, and OS4 does not unload a program while such a task exists. A crashed task never ends.
+- `aligntest BADJUMP` lets a task jump to an address without memory. OS4 must report a crash in "aligntest task" and go on working. Kill that task in the crash window within two minutes. ReWarp then cleans up, the program prints "passed" and the prompt comes back. That part needs version 18.11. If the task is not killed, the prompt does not come back: PPC tasks are made with `NP_Child`, and OS4 does not unload a program while such a task exists.
 
 - `crashtest` lets a normal OS4 child process make the same wrong jump, without ReWarp. `crashtest TRAP` first installs a task trap that refuses the exception, like ReWarp's does for such an address. They show if a problem after killing the crashed task comes from OS4 itself.
 
