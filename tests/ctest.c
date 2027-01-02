@@ -485,9 +485,9 @@ int main(void)
     }
 
     printf("powerpc.library %u.%u\n", WarpBase->lib_Version, WarpBase->lib_Revision);
-    if ((WarpBase->lib_Version != 18) || (WarpBase->lib_Revision < 5))
+    if ((WarpBase->lib_Version != 18) || (WarpBase->lib_Revision < 8))
     {
-        printf("This is older than version 18.5. Is the old library still in memory?\n");
+        printf("This is older than version 18.8. Is the old library still in memory?\n");
         IExec->CloseLibrary(WarpBase);
         return 20;
     }
