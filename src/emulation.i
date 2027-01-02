@@ -43,8 +43,8 @@
 .set	ET_Offset,		0x80000015
 
 .macro	jmp	function
-	.ualong	TRAPINST
-	.short	TRAPTYPE
-	.ualong	\function
+	.4byte	TRAPINST
+	.2byte	TRAPTYPE
+	.4byte	\function
 .endm
 

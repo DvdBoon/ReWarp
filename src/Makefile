@@ -1,21 +1,26 @@
 HOST	= aos4	# can be overriden when calling make
 
-AS	= vasmppc_std
-ASOPTS	= -quiet -Felf -many -mppc32 -m403
-LD	= vlink
-LDOPTS	= -belf32amigaos -T$(VLIBOS4_DIR)script -P_start -P__amigaos4__ -q -s -n
+include Makefile.inc.$(strip $(HOST))
+
+CC	= $(CROSS)gcc
+AS	= $(CROSS)as
+ASOPTS	= -mregnames -m403 -many
+CFLAGS	= -O2 -Wall -Wextra -Werror -ffreestanding -fno-common -msoft-float -mno-strict-align -D__USE_BASETYPE__
+LDOPTS	= -nostdlib -Wl,-e,_start -Wl,-s
 LHA	= lha
 
 DISTRIBUTION = ReWarp.lha
-OBJS	= powerlib.o
+OBJS	= powerlib.o lists.o tags.o timeval.o
 POWERPC_LIB = powerpc.library
 
-$(POWERPC_LIB): $(OBJS) 
-	$(LD) $(LDOPTS) -o $@ $<
-#	strip $@	# no need to call strip, -s to vlink strips all symbols?
-	
-%.o: %.s
-	$(AS) $(ASOPTS) -o $@ $<
+$(POWERPC_LIB): $(OBJS)
+	$(CC) $(LDOPTS) -o $@ $(OBJS)
+
+powerlib.o: powerlib.s ppcdefines.i emulation.i ppcmacros-std.i interfaces.i
+	$(AS) $(ASOPTS) -o $@ powerlib.s
+
+%.o: %.c warpbase.h
+	$(CC) $(CFLAGS) -c -o $@ $<
 
 clean:
 	$(RM) $(OBJS) $(POWERPC_LIB) $(DISTRIBUTION)
@@ -23,5 +28,4 @@ clean:
 distribution: $(POWERPC_LIB)
 	$(LHA) a $(DISTRIBUTION) $(POWERPC_LIB)
 
-include Makefile.inc.$(HOST)
-
+.PHONY: clean distribution

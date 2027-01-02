@@ -1,8 +1,8 @@
 
-.include	ppcdefines.i
-.include	emulation.i
-.include	ppcmacros-std.i
-.include	interfaces.i
+.include "ppcdefines.i"
+.include "emulation.i"
+.include "ppcmacros-std.i"
+.include "interfaces.i"
 
 #.set __amigaos4__,0
 
@@ -12,6 +12,7 @@
 
 #********************************************************************************************
 		
+		.global	_start
 _start:
 		li	r3,20
 		blr
@@ -61,7 +62,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		stb	r11,LN_PRI(r3)
 		stb	r0,libwarp_CacheFlag(r3)
 		lwz	r4,Data_LibBase(r5)
-		li	r0,1
+		li	r0,3
 		stw	r9,lib_IdString(r3)
 		sth	r0,lib_Revision(r3)
 		stw	r5,libwarp_IExec(r3)
@@ -391,7 +392,7 @@ ExceptionHandler:
 		lwz	r7,0(r9)				#Force TLB update
 		beq	.ISIPPC500
 		
-		tlbsx.	r7,r0,r9
+		tlbsx.	r7,0,r9
 		bne	.ExcExit
 		tlbre	r5,r7,2
 		ori	r5,r5,TLB_UX|TLB_SX
@@ -408,7 +409,7 @@ ExceptionHandler:
 		or	r4,r4,r5
 		mtspr	MAS6,r4
 		isync
-		tlbsx	r0,r0,r9
+		tlbsx	r0,0,r9
 		mfspr	r4,MAS1
 		andis.	r4,r4,MAS1_VALID@h
 		bne	.GotTBL
@@ -417,7 +418,7 @@ ExceptionHandler:
 		or	r4,r4,r5
 		mtspr	MAS6,r4
 		isync
-		tlbsx	r0,r0,r9
+		tlbsx	r0,0,r9
 		mfspr	r4,MAS1
 		andis.	r4,r4,MAS1_VALID@h
 		bne	.GotTBL
@@ -426,7 +427,7 @@ ExceptionHandler:
 		or	r4,r4,r5
 		mtspr	MAS6,r4
 		isync
-		tlbsx	r0,r0,r9				#Should be tlbsx r0,r9 in BookE
+		tlbsx	r0,0,r9				#Should be tlbsx r0,r9 in BookE
 		mfspr	r4,MAS1
 		andis.	r4,r4,MAS1_VALID@h
 		beq	.ExcExit
@@ -1214,7 +1215,7 @@ Run68K:
 		lwz	r27,LN_NAME(r26)
 		mr.	r27,r27
 		beq	.ReturnACheck
-		loadreg	r4,'lowl'
+		loadreg	r4,0x6c6f776c
 		lwz	r27,0(r27)
 		cmpw	r4,r27
 		beq	.CheckLow		
@@ -2261,152 +2262,58 @@ FindSemaphorePPC:
 
 #********************************************************************************************
 
-InsertPPC:	
-		prolog
-		
-		lwz	r7,libwarp_IExec(r3)
-		CALLOS	r7,Insert
-
-		epilog
+InsertPPC:
+		CFUNC	WarpInsert
 
 #********************************************************************************************
 
 AddHeadPPC:
-		prolog
-		
-		lwz	r7,libwarp_IExec(r3)
-		CALLOS	r7,AddHead
-
-		epilog
+		CFUNC	WarpAddHead
 
 #********************************************************************************************
 
 AddTailPPC:
-		prolog
-		
-		lwz	r7,libwarp_IExec(r3)
-		CALLOS	r7,AddTail
-
-		epilog
+		CFUNC	WarpAddTail
 
 #********************************************************************************************
 
 RemovePPC:
-		prolog
-		
-		lwz	r7,libwarp_IExec(r3)
-		CALLOS	r7,Remove
-
-		epilog
+		CFUNC	WarpRemove
 
 #********************************************************************************************
 
 RemHeadPPC:
-		prolog
-		
-		lwz	r7,libwarp_IExec(r3)
-		CALLOS	r7,RemHead
-
-		epilog
+		CFUNC	WarpRemHead
 
 #********************************************************************************************
 
 RemTailPPC:
-		prolog
-		
-		lwz	r7,libwarp_IExec(r3)
-		CALLOS	r7,RemTail
-
-		epilog
+		CFUNC	WarpRemTail
 
 #********************************************************************************************
 
 EnqueuePPC:
-		prolog
-		
-		lwz	r7,libwarp_IExec(r3)
-		CALLOS	r7,Enqueue
-
-		epilog
+		CFUNC	WarpEnqueue
 
 #********************************************************************************************
 
 FindNamePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		
-		CALLOS	r31,FindName
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpFindName
 
 #********************************************************************************************
 
 FindTagItemPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_IUtility(r30)
-		
-		CALLOS	r31,FindTagItem
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpFindTagItem
 
 #********************************************************************************************
 
 GetTagDataPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_IUtility(r30)
-		
-		CALLOS	r31,GetTagData
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpGetTagData
 
 #********************************************************************************************
 
 NextTagItemPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_IUtility(r30)
-		
-		CALLOS	r31,NextTagItem
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpNextTagItem
 
 #********************************************************************************************
 
@@ -3396,58 +3303,17 @@ GetSysTimePPC:
 #********************************************************************************************
 
 AddTimePPC:
-		prolog
-
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_ITimer(r30)		
-		CALLOS	r31,AddTime
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog		
+		CFUNC	WarpAddTime
 
 #********************************************************************************************
 
 SubTimePPC:
-		prolog
-
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_ITimer(r30)		
-		CALLOS	r31,SubTime
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpSubTime
 
 #********************************************************************************************
 
 CmpTimePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_ITimer(r30)
-		CALLOS	r31,CmpTime
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpCmpTime
 
 #********************************************************************************************
 
@@ -3663,21 +3529,7 @@ ResetPPC:
 #********************************************************************************************
 
 NewListPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,NewList
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpNewList
 
 #********************************************************************************************
 
@@ -4071,45 +3923,45 @@ IsExceptionMode:
 #********************************************************************************************
 
 LibName:		
-.byte	"powerpc.library",0
+.asciz	"powerpc.library"
 ExpLib:
-.byte	"expansion.library",0
+.asciz	"expansion.library"
 TimerDev:
-.byte	"timer.device",0
+.asciz	"timer.device"
 DosLib:
-.byte	"dos.library",0
+.asciz	"dos.library"
 UtilLib:
-.byte	"utility.library",0
+.asciz	"utility.library"
 MainName:
-.byte	"main",0
+.asciz	"main"
 WipeOut:
-.byte	"wo2097_mixer",0
+.asciz	"wo2097_mixer"
 
 IDString:	
-.byte	"$VER: powerpc.library 18.1 (20-nov-21)",0
+.asciz	"$VER: powerpc.library 18.3 (1-jan-27)"
 
-StringFormat:		.byte	"%s",0
-UnSupportedString:	.byte	"Unsupported function! Process: %s Function: %s",10,0
+StringFormat:		.asciz	"%s"
+UnSupportedString:	.asciz	"Unsupported function! Process: %s Function: %s\n"
 
-FCausePPCInterrupt:		.byte	"CausePPCInterrupt",0
-FRun68KLowLevel:		.byte	"Run68KLowLevel",0
-FSetExcHandler:			.byte	"SetExcHandler",0
-FRemExcHandler:			.byte	"RemExcHandler",0
-FSetHardware:			.byte	"SetHardware",0
-FModifyFPExc:			.byte	"ModifyFPExc",0
-FSetExcMMU:			.byte	"SetExcMMU",0
-FClearExcMMU:			.byte	"ClearExcMMU",0
-FChangeMMU:			.byte	"ChangeMMU",0
-FSnoopTask:			.byte	"SnoopTask",0
-FEndSnoopTask:			.byte	"EndSnoopTask",0
-FSetScheduling:			.byte	"SetScheduling",0
-FFindTaskByID:			.byte	"FindTaskByID",0
-FAllocPrivateMem:		.byte	"AllocPrivateMem",0
-FFreePrivateMem:		.byte	"FreePrivateMem",0
-FResetPPC:			.byte	"ResetPPC",0
-FSetExceptPPC:			.byte	"SetExceptPPC",0
-FCauseInterrupt:		.byte	"CauseInterrupt",0
-FIsExceptionMode:		.byte	"IsExceptionMode",0
+FCausePPCInterrupt:		.asciz	"CausePPCInterrupt"
+FRun68KLowLevel:		.asciz	"Run68KLowLevel"
+FSetExcHandler:			.asciz	"SetExcHandler"
+FRemExcHandler:			.asciz	"RemExcHandler"
+FSetHardware:			.asciz	"SetHardware"
+FModifyFPExc:			.asciz	"ModifyFPExc"
+FSetExcMMU:			.asciz	"SetExcMMU"
+FClearExcMMU:			.asciz	"ClearExcMMU"
+FChangeMMU:			.asciz	"ChangeMMU"
+FSnoopTask:			.asciz	"SnoopTask"
+FEndSnoopTask:			.asciz	"EndSnoopTask"
+FSetScheduling:			.asciz	"SetScheduling"
+FFindTaskByID:			.asciz	"FindTaskByID"
+FAllocPrivateMem:		.asciz	"AllocPrivateMem"
+FFreePrivateMem:		.asciz	"FreePrivateMem"
+FResetPPC:			.asciz	"ResetPPC"
+FSetExceptPPC:			.asciz	"SetExceptPPC"
+FCauseInterrupt:		.asciz	"CauseInterrupt"
+FIsExceptionMode:		.asciz	"IsExceptionMode"
 
 .align	2
 
@@ -4128,16 +3980,16 @@ GetInfoTable:
 #********************************************************************************************
 
 ROMTAG:
-.word	RTC_MATCHWORD
-.ualong	ROMTAG
-.ualong	ROMTAG+1								#ENDSKIP
+.2byte	RTC_MATCHWORD
+.4byte	ROMTAG
+.4byte	ROMTAG+1								#ENDSKIP
 .byte	RTF_AUTOINIT|RTF_NATIVE
 .byte	18									#RT_VERSION
 .byte	NT_LIBRARY								#RT_TYPE
 .byte	0									#RT_PRI
-.ualong	LibName
-.ualong	IDString
-.ualong	CreateLibTags
+.4byte	LibName
+.4byte	IDString
+.4byte	CreateLibTags
 
 .align	2
 
@@ -4153,7 +4005,7 @@ MYINTERFACE:
 .long	MIT_Name,INTNAME,MIT_VectorTable,VECTORPPC,MIT_Version,1,TAG_DONE,0
 
 INTNAME:
-.byte	"__library",0
+.asciz	"__library"
 
 .align	2
 
@@ -4339,9 +4191,9 @@ CausePPCInterrupt:		jmp CausePPCInterrupt68K
 #********************************************************************************************
 #********************************************************************************************
 
-		.sbss
+		.section .sbss,"aw",@nobits
 		.align 4
-AlignSpot:	.long 0,0
-WarpLibBase:	.long 0
+AlignSpot:	.space 8
+WarpLibBase:	.space 4
 
 #********************************************************************************************

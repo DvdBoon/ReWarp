@@ -85,3 +85,29 @@ because names are not unique.
 - `WaitTime`: tv_micro must be below 1000000.
 - `RawDoFmtPPC`: PutChProc returns the new PutChData, which is passed on to the
   next call.
+
+## C functions
+
+### Library base (`warpbase.h`)
+
+`struct WarpBase` is the library base as the assembly in `powerlib.s` uses it. The offsets must stay equal to the `libwarp_` values in `ppcdefines.i`. The `WARP_OFFSET` lines stop the build when a field in the C struct moves.
+
+### Entry from WarpOS programs (`CFUNC` in `ppcmacros-std.i`)
+
+- WarpOS programs do not call the C functions directly. Each one has a `CFUNC` entry in `powerlib.s`.
+- `prolog` and `epilog` keep LR, CR, r2 and r13 in ReWarp's own stack frame. The C code therefore never touches the frame of the WarpOS program, where it could write in a way WarpOS does not expect.
+
+### Build (`Makefile`)
+
+- `HOST=unix` is for the cross-compiler. It was built with the Docker image `walkero/amigagccondocker:os4-gcc11` (GCC 11.5.0).
+- `-msoft-float` keeps floating point instructions out of the C code.
+- `-mno-strict-align` is there because the library base is packed to 2 bytes. Without it GCC reads each pointer in two halves.
+- `powerlib.s` is assembled with GNU as. For main at 1918679 this gave the same linked code as vasm.
+
+## Test programs (`tests`)
+
+Both are native OS4 programs. They call ReWarp the way a WarpOS program does, through the jump table below the library base.
+
+- `ctest` checks the functions that are written in C.
+- `tasktest` starts and stops PPC tasks several times. It checks that they run, end, send their notify message and leave ReWarp's task list. It waits up to five seconds for each notify message.
+- `tasktest DELETE` also deletes a task that is still running.

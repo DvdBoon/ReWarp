@@ -1,3 +1,2 @@
-VLIBOS4_DIR=vlibos4:
+CROSS=ppc-amigaos-
 RM=delete force
-

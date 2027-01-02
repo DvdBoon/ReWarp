@@ -53,3 +53,9 @@
 .macro	illegal
 		.long	0
 .endm
+
+.macro	CFUNC function
+		prolog
+		bl	\function
+		epilog
+.endm
