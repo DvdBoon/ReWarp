@@ -62,7 +62,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		stb	r11,LN_PRI(r3)
 		stb	r0,libwarp_CacheFlag(r3)
 		lwz	r4,Data_LibBase(r5)
-		li	r0,12
+		li	r0,13
 		stw	r9,lib_IdString(r3)
 		sth	r0,lib_Revision(r3)
 		stw	r5,libwarp_IExec(r3)
@@ -2147,7 +2147,7 @@ MainName:
 .asciz	"main"
 
 IDString:	
-.asciz	"$VER: powerpc.library 18.12 (2-jan-27)"
+.asciz	"$VER: powerpc.library 18.13 (2-jan-27)"
 
 StringFormat:		.asciz	"%s"
 UnSupportedString:	.asciz	"Unsupported function! Process: %s Function: %s\n"

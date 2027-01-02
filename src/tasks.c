@@ -29,8 +29,6 @@
 #define TASK_COPY_START     12
 #define TASK_SIZE           92
 
-#define WIPEOUT_MIXER       "wo2097_mixer"
-
 #pragma pack(2)
 
 struct TaskPtr
@@ -395,7 +393,7 @@ static LONG StartPriority(struct WarpBase *base, struct TaskOptions *options)
 {
     if (!options->MotherPri)
     {
-        return Limit(options->Pri - (options->Nice > 0), MIN_PRI, MAX_PRI);
+        return Limit(options->Pri, MIN_PRI, MAX_PRI);
     }
 
     struct Task *self = base->IExec->FindTask(NULL);
@@ -406,16 +404,6 @@ static LONG StartPriority(struct WarpBase *base, struct TaskOptions *options)
     base->IExec->Enable();
 
     return self->tc_Node.ln_Pri;
-}
-
-static BOOL SameName(CONST_STRPTR a, CONST_STRPTR b)
-{
-    while (*a && (*a == *b))
-    {
-        a++;
-        b++;
-    }
-    return *a == *b;
 }
 
 static void TaskGone(int32 result, int32 id, struct ExecBase *sysBase);
@@ -439,7 +427,7 @@ static struct Task *StartProcess(struct WarpBase *base, const struct TaskOptions
     return (struct Task *)base->IDOS->CreateNewProc(tags);
 }
 
-static struct WarpTask *StartTask(struct WarpBase *base, const struct TaskOptions *options, LONG pri, BOOL wipeOut)
+static struct WarpTask *StartTask(struct WarpBase *base, const struct TaskOptions *options, LONG pri)
 {
     struct ExecIFace *IExec = base->IExec;
     struct WarpTask *task = AllocTask(base);
@@ -482,13 +470,11 @@ static struct WarpTask *StartTask(struct WarpBase *base, const struct TaskOption
         return NULL;
     }
 
-    struct Task *target = wipeOut ? IExec->FindTask(NULL) : process;
-
     IExec->Disable();
     if (IsListed(base, task))
     {
         task->Process = process;
-        FillTask(task, target);
+        FillTask(task, process);
     }
     IExec->Enable();
 
@@ -517,7 +503,7 @@ struct WarpTask *WarpCreateTask(struct WarpBase *base, struct TagItem *tags)
     }
 
     LONG pri = StartPriority(base, &options);
-    return StartTask(base, &options, pri, SameName(options.Name, WIPEOUT_MIXER));
+    return StartTask(base, &options, pri);
 }
 
 BOOL WarpStartAsync(struct WarpBase *base, struct AsyncCall *call, const struct PPCArgs *args)
@@ -537,7 +523,7 @@ BOOL WarpStartAsync(struct WarpBase *base, struct AsyncCall *call, const struct 
     }
 
     LONG pri = StartPriority(base, &options);
-    return StartTask(base, &options, pri, FALSE) != NULL;
+    return StartTask(base, &options, pri) != NULL;
 }
 
 struct WarpTask *WarpCreateTask68K(const struct Regs68K *regs)
@@ -853,6 +839,8 @@ LONG WarpSetTaskPri(struct WarpBase *base, struct Task *task, LONG pri)
 
 LONG WarpSetNiceValue(struct WarpBase *base, struct WarpTask *task, LONG nice)
 {
+    (void)base;
+
     if (!task || (task->Exec.Node.ln_Type != NT_PPCTASK))
     {
         return 0;
@@ -860,14 +848,5 @@ LONG WarpSetNiceValue(struct WarpBase *base, struct WarpTask *task, LONG nice)
 
     LONG old = task->Nice;
     task->Nice = Limit(nice, -NICE_LIMIT, NICE_LIMIT);
-
-    LONG change = (old > 0) - (task->Nice > 0);
-    if (change && task->Process)
-    {
-        LONG pri = Limit(task->Process->tc_Node.ln_Pri + change, MIN_PRI, MAX_PRI);
-
-        task->Exec.Node.ln_Pri = (BYTE)pri;
-        base->IExec->SetTaskPri(task->Process, (BYTE)pri);
-    }
     return old;
 }

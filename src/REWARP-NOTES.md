@@ -33,8 +33,9 @@ lines stop the build when a field moves. Behind it are fields that only ReWarp u
 | Link | The TaskPtr node that `LockTaskList` shows |
 
 `Target` is where WarpOS has tp_TaskPtr. It is the OS4 task that gets the signals and the
-priority. It differs from `Process` only for `wo2097_mixer` (WipeOut), where it is the
-task that called `CreateTaskPPC`.
+priority, the same task as `Process` once `CreateTaskPPC` is done. Until 18.12 it was the
+creating task for `wo2097_mixer` (Wipeout 2097). That task waits in `WaitTime` and ends when it
+gets signal 0x1000 from `SignalPPC`, so the signal has to reach the task itself.
 
 ### The two lists
 
@@ -52,8 +53,11 @@ queue of a semaphore would leave the semaphore broken. Nothing is freed under `D
 - The process may have ended before `CreateNewProc` returns. The structure is then no longer
   touched. The caller gets its address either way, as with WarpOS.
 - 64KB is the minimum and the default stack size.
-- A NICE value above 0 lowers the OS4 priority by one. Other values do not change it.
-  `SetNiceValue` works the same way. TASKATTR_MOTHERPRI takes priority and NICE value from
+- The NICE value is stored but does not change the OS4 priority, and `SetNiceValue` works the
+  same way. In WarpOS it only changes the share of CPU time a task gets. A lower OS4 priority
+  would give the task no time at all while another task is busy. Until 18.12 a NICE value above
+  0 lowered the priority by one, which could silence the sound task of Wipeout 2097 (NICE 1).
+  TASKATTR_MOTHERPRI takes priority and NICE value from
   the calling task.
 - TASKATTR_EXITCODE is called after the code of the task returns, with its r3 and r2.
   A task that calls `DeleteTaskPPC` skips it.
