@@ -54,6 +54,8 @@ struct AsyncCall *WarpFindAsync(struct WarpBase *base, enum AsyncSide side);
 LONG WarpCallAsync(struct WarpBase *base, enum AsyncSide side, const struct PPCArgs *args);
 LONG WarpWaitAsync(struct WarpBase *base, enum AsyncSide side, struct PPCArgs *args);
 LONG WarpRunCode68K(struct WarpBase *base, struct PPCArgs *args);
+void WarpAbandonCalls(struct WarpBase *base, const struct Task *caller);
+void WarpFreeDoneCalls(struct WarpBase *base);
 void WarpAsyncDone(struct WarpBase *base, struct AsyncCall *call, const struct PPCArgs *result);
 
 #endif

@@ -97,6 +97,30 @@ queue of a semaphore would leave the semaphore broken. Nothing is freed under `D
 - A program must call `WaitForPPC` before it ends. WarpOS asks for this too.
 - PPF_THROW is refused with error 3, because ReWarp has no exception handlers.
 
+- A task that ends or is deleted before it has waited for its call gives the call up. The call
+  is then freed when its code ends, and nobody is signalled. Calls that nobody waited for are
+  also freed when the library is closed for the last time. A program that was not started by
+  `CreateTaskPPC` is not noticed when it ends, so there the rule above still counts.
+
+## ChangeStack (stack.c, powerlib.s)
+
+- `ChangeStack` gives the calling PowerPC code a larger stack and returns CHSTACK_SUCCESS (-1)
+  or CHSTACK_NOMEM (0). A size that is not larger than the present stack succeeds and changes
+  nothing.
+- The frames from the caller up to the frame of `WarpRunCode` are copied and linked again. The
+  last one keeps its link to `WarpRunCode`, so when the PowerPC code ends it is back on the old
+  stack by itself. `WarpEndRun` then puts the old bounds back in the task and frees the block.
+- `WarpRunCode` marks its frame with RUN_MARK and RUN_SELF, so that `ChangeStack` can find it.
+- The old stack is not freed or cleared, because pointers to local variables still point into
+  it. WarpOS has the same limit.
+- The distance between the old and the new frames is a multiple of 32, so alignment is kept.
+- The old bounds must be back in the task before it ends or is deleted, because OS4 may free
+  the stack by `tc_SPLower`.
+- Difference with WarpOS: the larger stack lasts until the `RunPPC` call ends. WarpOS keeps it
+  for the next calls, because there the PowerPC task stays alive.
+- A program that was not started by `CreateTaskPPC` and calls `DeleteTaskPPC(NULL)` after
+  `ChangeStack` does not get the new block freed.
+
 ## Run68K and WaitFor68K (run68k.c, runppc.c)
 
 - The 68k registers are written to and read from the emulator workspace (`EmuWS` in ExecBase).
@@ -178,6 +202,7 @@ PowerPC code of a WarpOS program. The handler runs in supervisor mode, like an i
 ## Signals (signals.c)
 
 - `SignalPPC` and `Signal68K` accept both a TaskPPC and an OS4 or 68k task.
+- `WaitTime` keeps the CTR register, as WarpOS does.
 - `WaitTime` with a time of 0 returns at once with the signals that are already set. It does
   the same when there is no memory for the timer request.
 

@@ -62,7 +62,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		stb	r11,LN_PRI(r3)
 		stb	r0,libwarp_CacheFlag(r3)
 		lwz	r4,Data_LibBase(r5)
-		li	r0,9
+		li	r0,10
 		stw	r9,lib_IdString(r3)
 		sth	r0,lib_Revision(r3)
 		stw	r5,libwarp_IExec(r3)
@@ -93,6 +93,9 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		CALLOS	r29,NewMinList
 		
 		la	r4,libwarp_AsyncList(r31)
+		CALLOS	r29,NewMinList
+		
+		la	r4,libwarp_StackList(r31)
 		CALLOS	r29,NewMinList
 		
 		li	r4,ASOT_PORT
@@ -1080,6 +1083,10 @@ WarpRunCode:
 .JustCode:	mtlr	r17
 		lwz	r17,0(r17)				#Force TBL load
 		stw	r13,100(r1)
+		lis	r18,RUN_MAGIC@h
+		ori	r18,r18,RUN_MAGIC@l
+		stw	r18,RUN_MARK(r1)
+		stw	r1,RUN_SELF(r1)
 		
 		lwz	r18,PP_STACKPTR(r16)
 		lwz	r19,PP_STACKSIZE(r16)
@@ -1149,9 +1156,14 @@ WarpRunCode:
 		stfd	f7,PP_FREGS+6*8(r16)
 		stfd	f8,PP_FREGS+7*8(r16)
 		
+		li	r0,0
+		stw	r0,RUN_MARK(r1)
 		lwz	r31,4(r13)
-		lwz	r30,8(r13)
+		lwz	r3,8(r13)
 		addi	r13,r13,12					
+		
+		mr	r4,r1
+		bl	WarpEndRun
 
 		li	r3,PPERR_SUCCESS
 		
@@ -1442,12 +1454,38 @@ ModifyFPExc:
 #********************************************************************************************
 
 WaitTime:
-		CFUNC	WarpWaitTime
+		prolog
+		mfctr	r0
+		stw	r0,16(r1)
+		bl	WarpWaitTime
+		lwz	r0,16(r1)
+		mtctr	r0
+		epilog
 
 #********************************************************************************************
 
-ChangeStack:					#ToBeImplemented!
+ChangeStack:
+		prolog
+		
+		lwz	r5,0(r1)
+		bl	WarpChangeStack
+		
+		mr.	r4,r3
+		li	r3,CHSTACK_NOMEM
+		beq	.StackDone
+		li	r3,CHSTACK_SUCCESS
+		
+		lwz	r13,0(r1)
+		lwz	r0,-8(r13)
+		mtlr	r0
+		lwz	r0,-12(r13)
+		mtcr	r0
+		lwz	r2,-16(r13)
+		lwz	r13,-4(r13)
+		mr	r1,r4
 		blr
+		
+.StackDone:	epilog
 
 #********************************************************************************************
 
@@ -2123,7 +2161,7 @@ MainName:
 .asciz	"main"
 
 IDString:	
-.asciz	"$VER: powerpc.library 18.9 (2-jan-27)"
+.asciz	"$VER: powerpc.library 18.10 (2-jan-27)"
 
 StringFormat:		.asciz	"%s"
 UnSupportedString:	.asciz	"Unsupported function! Process: %s Function: %s\n"

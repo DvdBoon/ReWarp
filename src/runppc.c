@@ -29,6 +29,78 @@ struct AsyncCall *WarpFindAsync(struct WarpBase *base, enum AsyncSide side)
     return found;
 }
 
+static void FreeCall(struct WarpBase *base, struct AsyncCall *call)
+{
+    base->IExec->FreeVec(call->StackCopy);
+    base->IExec->FreeVec(call);
+}
+
+static struct AsyncCall *TakeDoneCall(struct WarpBase *base)
+{
+    struct ExecIFace *IExec = base->IExec;
+    struct AsyncCall *call, *next, *found = NULL;
+
+    IExec->Disable();
+    for (call = (struct AsyncCall *)base->AsyncList.mlh_Head;
+         (next = (struct AsyncCall *)call->Node.mln_Succ); call = next)
+    {
+        if (call->Done)
+        {
+            IExec->Remove((struct Node *)&call->Node);
+            found = call;
+            break;
+        }
+    }
+    IExec->Enable();
+
+    return found;
+}
+
+static struct AsyncCall *TakeCallOf(struct WarpBase *base, const struct Task *caller)
+{
+    struct ExecIFace *IExec = base->IExec;
+    struct AsyncCall *call, *next, *found = NULL;
+
+    IExec->Disable();
+    for (call = (struct AsyncCall *)base->AsyncList.mlh_Head;
+         (next = (struct AsyncCall *)call->Node.mln_Succ); call = next)
+    {
+        if (call->Caller == caller)
+        {
+            call->Caller = NULL;
+            if (call->Done)
+            {
+                IExec->Remove((struct Node *)&call->Node);
+                found = call;
+                break;
+            }
+        }
+    }
+    IExec->Enable();
+
+    return found;
+}
+
+void WarpAbandonCalls(struct WarpBase *base, const struct Task *caller)
+{
+    struct AsyncCall *call;
+
+    while ((call = TakeCallOf(base, caller)))
+    {
+        FreeCall(base, call);
+    }
+}
+
+void WarpFreeDoneCalls(struct WarpBase *base)
+{
+    struct AsyncCall *call;
+
+    while (!base->LibNode.lib_OpenCnt && (call = TakeDoneCall(base)))
+    {
+        FreeCall(base, call);
+    }
+}
+
 static void RemoveCall(struct WarpBase *base, struct AsyncCall *call)
 {
     struct ExecIFace *IExec = base->IExec;
@@ -38,8 +110,7 @@ static void RemoveCall(struct WarpBase *base, struct AsyncCall *call)
     IExec->Enable();
 
     IExec->FreeSignal(call->Signal);
-    IExec->FreeVec(call->StackCopy);
-    IExec->FreeVec(call);
+    FreeCall(base, call);
 }
 
 LONG WarpCallAsync(struct WarpBase *base, enum AsyncSide side, const struct PPCArgs *args)
@@ -103,9 +174,22 @@ void WarpAsyncDone(struct WarpBase *base, struct AsyncCall *call, const struct P
     IExec->CopyMem(result, &call->Result, sizeof(call->Result));
 
     IExec->Disable();
-    call->Done = TRUE;
-    IExec->Signal(call->Caller, 1UL << call->Signal);
+    BOOL abandoned = !call->Caller;
+    if (abandoned)
+    {
+        IExec->Remove((struct Node *)&call->Node);
+    }
+    else
+    {
+        call->Done = TRUE;
+        IExec->Signal(call->Caller, 1UL << call->Signal);
+    }
     IExec->Enable();
+
+    if (abandoned)
+    {
+        FreeCall(base, call);
+    }
 }
 
 LONG WarpWaitAsync(struct WarpBase *base, enum AsyncSide side, struct PPCArgs *args)

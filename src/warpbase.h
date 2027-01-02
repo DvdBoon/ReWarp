@@ -48,6 +48,7 @@ struct WarpBase
     struct MinList          PseudoTaskList;
     struct SignalSemaphore  TaskSem;
     struct MinList          AsyncList;
+    struct MinList          StackList;
 };
 
 #pragma pack()
@@ -77,7 +78,8 @@ WARP_OFFSET(IDOS,            292);
 WARP_OFFSET(PseudoTaskList,  296);
 WARP_OFFSET(TaskSem,         308);
 WARP_OFFSET(AsyncList,       354);
-_Static_assert(sizeof(struct WarpBase) == 366, "WarpBase size");
+WARP_OFFSET(StackList,       366);
+_Static_assert(sizeof(struct WarpBase) == 378, "WarpBase size");
 
 struct Regs68K
 {
@@ -97,5 +99,9 @@ void WarpFreeTaskMemory(struct WarpBase *base, struct Task *task);
 void WarpGiveTaskMemory(struct WarpBase *base, const struct Task *from, struct Task *to);
 
 struct Task *WarpRealTask(struct Task *task);
+void WarpUpdateTaskStack(struct WarpBase *base, struct Task *process);
+
+void WarpRestoreStack(struct WarpBase *base, struct Task *task, const void *frame);
+void WarpFreeStacks(struct WarpBase *base, const struct Task *task, const void *frame);
 
 #endif
