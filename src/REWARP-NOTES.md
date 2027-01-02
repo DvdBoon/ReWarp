@@ -219,6 +219,7 @@ without ReWarp, so the cause is most likely in OS4. Results of 2 January 2027:
 | `crashtest` | no | hangs at the third crash |
 | `crashtest TRAP` | no, but it has a task trap of its own | survives two kills, hangs at the third |
 | `aligntest BADJUMP`, 18.11 | yes | first run passes, hangs at the second while the crash window opens |
+| `aligntest BADJUMP`, 18.12 | yes, with `UnlinkCrashed` | four runs with a kill, no hang |
 
 To repeat it: restart, run `crashtest`, choose Kill in the crash window, and do this again
 without a restart. `crashtest` starts a child process with `NP_Child` that jumps to 0x0badc0d0.
@@ -228,6 +229,10 @@ A possible cause, from the exec 53.98 source: Reaper.task links a crashed task i
 through its `tc_Node`. A kill does not take it out, and `RemTask` skips its own `Remove` for
 `TS_CRASHED`. The next crash then writes into the freed task. It is not known if the current
 OS4 still does this. A serial debug log would show how far OS4 gets.
+
+`UnlinkCrashed` in 18.12 seems to help, which fits this cause. Four runs are a small sample, so
+it is no proof. It only helps for ReWarp's own tasks. It relies on how OS4 links a crashed task:
+through `tc_Node`, in a normal exec list. If a later OS4 changes that, check it again.
 
 ### Not tested yet
 
