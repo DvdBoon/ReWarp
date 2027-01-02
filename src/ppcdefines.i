@@ -226,6 +226,7 @@
 .set MAS6,630
 .set PID1,633
 .set PID2,634
+.set PVR_E500V2,0x8021
 .set IABR,1010
 .set DABR,1013
 

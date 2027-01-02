@@ -138,6 +138,43 @@ queue of a semaphore would leave the semaphore broken. Nothing is freed under `D
 - The entry in `powerlib.s` reads the instruction at the return address before it returns, so
   that its address translation is loaded.
 
+## Exceptions (traps.c, powerlib.s)
+
+`WarpRunCode` installs `ExceptionHandler` as task trap, so only for tasks that run
+PowerPC code of a WarpOS program. The handler runs in supervisor mode, like an interrupt.
+
+### Alignment
+
+- `WarpAlignmentTrap` runs the instruction that failed and continues behind it. It does all
+  float loads and stores (`lfs`, `lfd`, `stfs`, `stfd` with their update and indexed forms),
+  `stfiwx` and `dcbz`. Any other instruction goes back to OS4, which then stops the program.
+- `dcbz` fails on memory that is not cached. It then clears 32 bytes, as WarpOS programs expect.
+- The registers are only used from the context when `ECF_FULL_GPRS` is set, and the float
+  registers when `ECF_FPU` is set too. In the exec 53.98 source these two together mean that
+  all float registers were saved. `ECF_FULL_FPU` is not set there, so it is not tested.
+- The conversion between single and double is done with integers, so the handler does not
+  change a float register of the CPU.
+- Addresses that are not a multiple of 4 are read and written in bytes.
+- `GetHALInfo` gives the number of alignment exceptions that were handled.
+
+### Code in memory that is not executable
+
+- On the 4xx and 5xx CPUs the handler sets the execute bits in the TLB entry of the page.
+- It searches the TLB first. Only when the page is not in it, `WarpIsMapped` asks OS4 if the
+  page exists, and then it is read to get it in the TLB. So a jump to an address without memory
+  gives a normal crash of the program, not one in the handler.
+- PID1 and PID2 exist only on the e500v1 and e500v2 (PVR 0x8020 and 0x8021, A1222). The e5500
+  of the X5000 does not have them, so there only PID0 is used.
+
+### Not tested yet
+
+- The handler on a real Sam440, Sam460 or A1222. It was only tested in an emulator, where
+  341,028 random accesses gave the same result as the CPU. `aligntest` does the test on a real
+  machine.
+- `dcbz` on a CPU with 64-byte cache lines. If it clears 64 bytes there, WarpOS programs that
+  use it damage the memory next to the block. ReWarp does not change that. `aligntest` shows
+  the size.
+
 ## Signals (signals.c)
 
 - `SignalPPC` and `Signal68K` accept both a TaskPPC and an OS4 or 68k task.
@@ -209,11 +246,14 @@ The test programs are stripped with `ppc-amigaos-strip`, not with the linker opt
 symbol by name to find where a program begins, and without it the program ends at once
 without any output. The library itself is not started that way, so `-Wl,-s` is safe there.
 
-Both are native OS4 programs. They call ReWarp the way a WarpOS program does, through the jump table below the library base.
+These are native OS4 programs. They call ReWarp the way a WarpOS program does, through the jump table below the library base.
 
 - `ctest` checks the functions that are written in C, except the five that only 68k programs call: `AllocVec32`, `FreeVec32`, `AllocXMsg`, `FreeXMsg` and `PutXMsg`. For `TrySemaphorePPC` it starts a second process that holds the semaphore for a second.
 - `tasktest` starts and stops PPC tasks several times. It checks that they run, end, send their notify message and leave ReWarp's task list. It waits up to five seconds for each notify message.
 - `tasktest DELETE` also deletes a task that is still running.
+
+- `aligntest` does every float load and store on addresses that are not aligned, also over the end of a page, and checks the result. Start it without arguments from a shell. It needs version 18.9. The column "handled" is the number of times ReWarp's handler did the work, and "wrong" must be 0 everywhere. When all "handled" numbers are 0, the CPU did everything itself and the handler was not tested. The last lines show what `dcbz` clears.
+- `aligntest BADJUMP` lets a task jump to an address without memory. OS4 must report a crash in "aligntest task" and go on working. Restart the computer after it.
 
 ### WarpOS test program (`tests/warpos`)
 

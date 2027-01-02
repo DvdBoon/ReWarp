@@ -62,7 +62,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		stb	r11,LN_PRI(r3)
 		stb	r0,libwarp_CacheFlag(r3)
 		lwz	r4,Data_LibBase(r5)
-		li	r0,8
+		li	r0,9
 		stw	r9,lib_IdString(r3)
 		sth	r0,lib_Revision(r3)
 		stw	r5,libwarp_IExec(r3)
@@ -295,6 +295,8 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		li	r14,MACHF_PPC400LIKE
 		stw	r14,libwarp_MachineFlag(r31)
 		mr	r22,r31
+		mr	r3,r31
+		bl	WarpTrapInit
 		b	.ErrorIntExp
 		
 #********************************************************************************************		
@@ -303,6 +305,8 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		li	r14,MACHF_PPC500LIKE
 		stw	r14,libwarp_MachineFlag(r31)
 		mr	r22,r31
+		mr	r3,r31
+		bl	WarpTrapInit
 		b	.ErrorIntExp
 		
 #********************************************************************************************
@@ -392,20 +396,46 @@ ExceptionHandler:
 		rlwinm.	r7,r9,0,0,19
 		li	r3,0
 		beq	.ExcExit
-		lis	r7,WarpLibBase@ha
+		li	r10,0
+		
+.SearchTLB:	lis	r7,WarpLibBase@ha
 		lwz	r7,WarpLibBase@l(r7)
 		lwz	r7,libwarp_MachineFlag(r7)
 		cmpwi	r7,MACHF_PPC500LIKE
-		lwz	r7,0(r9)				#Force TLB update
 		beq	.ISIPPC500
 		
 		tlbsx.	r7,0,r9
-		bne	.ExcExit
+		bne	.NotInTLB
 		tlbre	r5,r7,2
 		ori	r5,r5,TLB_UX|TLB_SX
 		tlbwe 	r5,r7,2		
 		li	r3,1
 		blr
+		
+#***********************************************
+
+.NotInTLB:	li	r3,0
+		mr.	r10,r10
+		bne	.ExcExit
+		
+		stwu	r1,-32(r1)
+		mflr	r0
+		stw	r0,36(r1)
+		stw	r9,8(r1)
+		mr	r3,r9
+		bl	WarpIsMapped
+		mr	r4,r3
+		lwz	r9,8(r1)
+		lwz	r0,36(r1)
+		mtlr	r0
+		addi	r1,r1,32
+		
+		li	r3,0
+		mr.	r4,r4
+		beq	.ExcExit
+		lwz	r7,0(r9)				#Force TLB update
+		li	r10,1
+		b	.SearchTLB
 		
 #***********************************************
 	
@@ -420,6 +450,10 @@ ExceptionHandler:
 		mfspr	r4,MAS1
 		andis.	r4,r4,MAS1_VALID@h
 		bne	.GotTBL
+		mfpvr	r4
+		srwi	r4,r4,16
+		cmplwi	r4,PVR_E500V2
+		bgt	.NotInTLB
 		mfspr	r4,PID1
 		slwi	r4,r4,16
 		or	r4,r4,r5
@@ -437,7 +471,7 @@ ExceptionHandler:
 		tlbsx	r0,0,r9				#Should be tlbsx r0,r9 in BookE
 		mfspr	r4,MAS1
 		andis.	r4,r4,MAS1_VALID@h
-		beq	.ExcExit
+		beq	.NotInTLB
 .GotTBL:	mfspr	r4,MAS3
 		ori	r4,r4,MAS3_UX|MAS3_SX
 		mtspr	MAS3,r4
@@ -448,98 +482,15 @@ ExceptionHandler:
 		
 #***********************************************		
 		
-.ItsAlignment:	lwz	r6,ExceptionContext_Flags(r3)
-		rlwinm	r6,r6,0,30,31
-		cmpwi	r6,3
-		bne	.NextHandler
-
-		la	r4,ExceptionContext_fpr(r3)		#Start of fp regtable in r4
-		la	r11,ExceptionContext_gpr(r3)		#Start of gp regtable in r11
-		lis	r12,AlignSpot@ha
-		lwz	r5,ExceptionContext_ip(r3)
-		lwz	r5,0(r5)
-
-		rlwinm	r6,r5,14,24,28				#get floating point register offset
-		rlwinm	r7,r5,18,25,29				#get destination register offset
-		mr.	r10,r7
-		beq	.ItsR0
-		lwzx	r10,r11,r7				#get address from destination register
-.ItsR0:		rlwinm	r8,r5,0,16,31				#get displacement
-
-		rlwinm	r0,r5,6,26,31		
-		cmpwi	r0,0x34					#test for stfs
-		beq	.stfs
-		cmpwi	r0,0x35
-		beq	.stfsu
-		cmpwi	r0,0x30
-		beq	.lfs
-		cmpwi	r0,0x31
-		beq	.lfsu
-		cmpwi	r0,0x1f
-		beq	.lstfsx
-		cmpwi	r0,0x32
-		beq	.lfd
-		cmpwi	r0,0x36
-		beq	.stfd
-		b	.NextHandler
-
-.stfd:		lwzx	r9,r4,r6
-		stwx	r9,r10,r8
-		addi	r6,r6,4
-		addi	r8,r8,4
-		lwzx	r9,r4,r6
-		stwx	r9,r10,r8
-		b	.AligExit
-
-.stfsu:		add	r9,r10,r8
-		stwx	r9,r11,r7
-
-.stfs:		lfdx	f1,r4,r6				#get value from fp register
-		stfs	f1,AlignSpot@l(r12)			#store it on correct aligned spot
-		lwz	r6,AlignSpot@l(r12)			#Get the correct 32 bit value
-		stwx	r6,r10,r8				#Store correct value
-		b	.AligExit
-
-.lfd:		lwzx	r9,r10,r8
-		stw	r9,AlignSpot@l(r12)
-		addi	r8,r8,4
-		lwzx	r9,r10,r8
-		stw	r9,4+AlignSpot@l(r12)
-		lfd	f1,AlignSpot@l(r12)
-		stfdx	f1,r4,r6
-		b	.AligExit
-
-.lfsu:		add	r5,r10,r8				#Add displacement
-		stwx	r5,r11,r7	
-
-.lfs:		lwzx	r9,r10,r8				#Get 32 bit value
-		stw	r9,AlignSpot@l(r12)			#Store it on aligned spot
-		lfs	f1,AlignSpot@l(r12)			#Get it and convert it to 64 bit
-		stfdx	f1,r4,r6				#Store the 64 bit value
-		b	.AligExit
-		
-.lstfsx:	rlwinm	r8,r5,23,25,29				#get index register
-		lwzx	r8,r11,r8				#get index register value
-		rlwinm.	r0,r5,24,31,31
-		bne	.stfs
-		b	.lfs
-		
-.NextHandler:	li	r3,0
-		blr
-
-.AligExit:	lis	r5,WarpLibBase@ha
-		lwz	r5,WarpLibBase@l(r5)			#For GetHALInfo			
-		lwz	r6,libwarp_AlignmentExcLow(r5)		#Counts number of FPU aligment issues
-		addic	r6,r6,1					#For debugging and optimization purposes
-		stw	r6,libwarp_AlignmentExcLow(r5)
-		lwz	r6,libwarp_AlignmentExcHigh(r5)
-		addze	r6,r6
-		stw	r6,libwarp_AlignmentExcHigh(r5)
-
-		lwz	r5,ExceptionContext_ip(r3)
-		addi	r5,r5,4
-		stw	r5,ExceptionContext_ip(r3)	
-		li	r3,1
+.ItsAlignment:	stwu	r1,-16(r1)
+		mflr	r0
+		stw	r0,20(r1)
+		lis	r4,WarpLibBase@ha
+		lwz	r4,WarpLibBase@l(r4)
+		bl	WarpAlignmentTrap
+		lwz	r0,20(r1)
+		mtlr	r0
+		addi	r1,r1,16
 		blr
 
 #********************************************************************************************	
@@ -2172,7 +2123,7 @@ MainName:
 .asciz	"main"
 
 IDString:	
-.asciz	"$VER: powerpc.library 18.8 (2-jan-27)"
+.asciz	"$VER: powerpc.library 18.9 (2-jan-27)"
 
 StringFormat:		.asciz	"%s"
 UnSupportedString:	.asciz	"Unsupported function! Process: %s Function: %s\n"
@@ -2420,7 +2371,6 @@ CausePPCInterrupt:		jmp CausePPCInterrupt68K
 
 		.section .sbss,"aw",@nobits
 		.align 4
-AlignSpot:	.space 8
 WarpLibBase:	.space 4
 
 #********************************************************************************************
