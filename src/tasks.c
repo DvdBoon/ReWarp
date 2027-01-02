@@ -580,6 +580,7 @@ static void EndTaskMemory(struct WarpBase *base, const struct WarpTask *task, st
     }
     if (caller)
     {
+        WarpFreeLeftMemory(base, process);
         WarpGiveTaskMemory(base, process, caller);
     }
     else

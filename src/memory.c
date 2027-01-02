@@ -12,10 +12,13 @@ struct TaskMemory
     struct MinNode  Node;
     struct Task    *Owner;
     APTR            Block;
-    ULONG           Pad[4];
+    ULONG           Left;
+    ULONG           Pad[3];
 };
 
 _Static_assert(sizeof(struct TaskMemory) == MIN_ALIGNMENT, "TaskMemory size");
+
+static volatile ULONG LeftBlocks;
 
 APTR WarpAllocAligned(struct WarpBase *base, ULONG size, ULONG flags, ULONG alignment)
 {
@@ -67,12 +70,22 @@ APTR WarpAllocVec(struct WarpBase *base, ULONG size, ULONG flags, ULONG alignmen
     struct TaskMemory *memory = (struct TaskMemory *)(block + align) - 1;
     memory->Owner = IExec->FindTask(NULL);
     memory->Block = block;
+    memory->Left = FALSE;
 
     IExec->ObtainSemaphore(&base->MemSem);
     IExec->AddHead((struct List *)&base->MemList, (struct Node *)&memory->Node);
     IExec->ReleaseSemaphore(&base->MemSem);
 
     return memory + 1;
+}
+
+static void TakeBlock(struct WarpBase *base, struct TaskMemory *memory)
+{
+    base->IExec->Remove((struct Node *)&memory->Node);
+    if (memory->Left)
+    {
+        LeftBlocks--;
+    }
 }
 
 LONG WarpFreeVec(struct WarpBase *base, APTR address)
@@ -84,7 +97,7 @@ LONG WarpFreeVec(struct WarpBase *base, APTR address)
         struct TaskMemory *memory = (struct TaskMemory *)address - 1;
 
         IExec->ObtainSemaphore(&base->MemSem);
-        IExec->Remove((struct Node *)&memory->Node);
+        TakeBlock(base, memory);
         IExec->ReleaseSemaphore(&base->MemSem);
 
         IExec->FreeVec(memory->Block);
@@ -92,7 +105,7 @@ LONG WarpFreeVec(struct WarpBase *base, APTR address)
     return MEMERR_SUCCESS;
 }
 
-void WarpFreeTaskMemory(struct WarpBase *base, struct Task *task)
+static void FreeBlocks(struct WarpBase *base, const struct Task *task, BOOL all)
 {
     struct ExecIFace *IExec = base->IExec;
     struct MinNode *node, *next;
@@ -102,13 +115,26 @@ void WarpFreeTaskMemory(struct WarpBase *base, struct Task *task)
     {
         struct TaskMemory *memory = (struct TaskMemory *)node;
 
-        if (memory->Owner == task)
+        if ((memory->Owner == task) && (all || memory->Left))
         {
-            IExec->Remove((struct Node *)node);
+            TakeBlock(base, memory);
             IExec->FreeVec(memory->Block);
         }
     }
     IExec->ReleaseSemaphore(&base->MemSem);
+}
+
+void WarpFreeTaskMemory(struct WarpBase *base, const struct Task *task)
+{
+    FreeBlocks(base, task, TRUE);
+}
+
+void WarpFreeLeftMemory(struct WarpBase *base, const struct Task *task)
+{
+    if (LeftBlocks)
+    {
+        FreeBlocks(base, task, FALSE);
+    }
 }
 
 void WarpGiveTaskMemory(struct WarpBase *base, const struct Task *from, struct Task *to)
@@ -131,7 +157,24 @@ void WarpGiveTaskMemory(struct WarpBase *base, const struct Task *from, struct T
 
 void WarpFreeAllMem(struct WarpBase *base)
 {
-    WarpFreeTaskMemory(base, base->IExec->FindTask(NULL));
+    struct ExecIFace *IExec = base->IExec;
+    struct Task *self = IExec->FindTask(NULL);
+    struct MinNode *node;
+
+    WarpFreeLeftMemory(base, self);
+
+    IExec->ObtainSemaphore(&base->MemSem);
+    for (node = base->MemList.mlh_Head; node->mln_Succ; node = node->mln_Succ)
+    {
+        struct TaskMemory *memory = (struct TaskMemory *)node;
+
+        if (memory->Owner == self)
+        {
+            memory->Left = TRUE;
+            LeftBlocks++;
+        }
+    }
+    IExec->ReleaseSemaphore(&base->MemSem);
 }
 
 void WarpCopyMem(struct WarpBase *base, CONST_APTR source, APTR dest, ULONG size)

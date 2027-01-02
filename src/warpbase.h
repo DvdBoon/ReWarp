@@ -97,7 +97,8 @@ extern struct WarpBase *WarpLibBase;
 ULONG WarpWaitTime(struct WarpBase *base, ULONG signals, ULONG microseconds);
 
 APTR WarpAllocAligned(struct WarpBase *base, ULONG size, ULONG flags, ULONG alignment);
-void WarpFreeTaskMemory(struct WarpBase *base, struct Task *task);
+void WarpFreeTaskMemory(struct WarpBase *base, const struct Task *task);
+void WarpFreeLeftMemory(struct WarpBase *base, const struct Task *task);
 void WarpGiveTaskMemory(struct WarpBase *base, const struct Task *from, struct Task *to);
 
 struct Task *WarpRealTask(struct Task *task);

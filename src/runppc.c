@@ -234,6 +234,7 @@ LONG WarpRunPPC68K(const struct Regs68K *regs)
     }
 
     WarpRunCode(base, args);
+    WarpFreeLeftMemory(base, base->IExec->FindTask(NULL));
     return PPERR_SUCCESS;
 }
 

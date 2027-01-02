@@ -288,7 +288,8 @@ through `tc_Node`, in a normal exec list. If a later OS4 changes that, check it 
 - Memory comes from `AllocVecTagList` as `MEMF_SHARED`, because WarpOS programs share it between tasks. `MEMF_CHIP` is ignored, as in WarpOS.
 - `struct TaskMemory` is the 32 bytes in front of an `AllocVecPPC` block. It holds the owner and the address to give to `FreeVec`.
 - `AllocVec32` has no header, so `FreeVec32` is a plain `FreeVec`.
-- `WarpFreeTaskMemory` frees everything that one process allocated with `AllocVecPPC`. `FreeAllMem` uses it for the calling task, and `tasks.c` when a task ends.
+- `WarpFreeTaskMemory` frees everything that one process allocated with `AllocVecPPC`. `tasks.c` uses it when a task ends.
+- `FreeAllMem` only marks the blocks of the calling task as left (`Left`). They are freed when `RunPPC` returns in that task, when the task ends, or at its next `FreeAllMem`. The C library that GCC programs for WarpOS are linked with calls `FreeAllMem` in its exit code and after that still reads the list of open files, which it allocated with `AllocVecPPC`. On WarpOS freed memory stays readable. OS4 can unmap it, and then the program crashes when it quits (`quake2.dll` of Heretic II, section 2 + 0x6D654). `FreeVecPPC` of a left block works as usual.
 - `AllocPooledPPC` returns 0 without a pool or a size, as WarpOS does. Pool memory has the alignment of OS4's `AllocPooled`, not WarpOS's 32 bytes.
 
 ### Semaphores (`semaphores.c`)
