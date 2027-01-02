@@ -67,6 +67,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		sth	r0,lib_Revision(r3)
 		stw	r5,libwarp_IExec(r3)
 		mr	r31,r3
+		li	r22,0
 		stw  r4,libwarp_SysLib(r3)
 		mr	r29,r5
 		
@@ -227,7 +228,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 .ErrorIntExp:	mr	r4,r28
 		CALLOS	r29,CloseLibrary
 		
-.ErrorExp:	mr	r3,r31
+.ErrorExp:	mr	r3,r22
 		lwz	r31,0(r13)
 		lwz	r30,4(r13)
 		lwz	r29,8(r13)
@@ -257,6 +258,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 .PPC600Setup:	
 		li	r14,MACHF_PPC600LIKE
 		stw	r14,libwarp_MachineFlag(r31)
+		mr	r22,r31
 		
 		CALLOS	r29,Disable
 		
@@ -292,6 +294,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 .PPC400Setup:	
 		li	r14,MACHF_PPC400LIKE
 		stw	r14,libwarp_MachineFlag(r31)
+		mr	r22,r31
 		b	.ErrorIntExp
 		
 #********************************************************************************************		
@@ -299,6 +302,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 .PPC500Setup:	
 		li	r14,MACHF_PPC500LIKE
 		stw	r14,libwarp_MachineFlag(r31)
+		mr	r22,r31
 		b	.ErrorIntExp
 		
 #********************************************************************************************
@@ -869,7 +873,7 @@ GetPPCState68K:
 #********************************************************************************************
 
 SetCache68K68K:
-		blr
+		CFUNC	WarpSetCache68K
 
 #********************************************************************************************
 
@@ -1367,8 +1371,8 @@ Signal68K:
 
 #********************************************************************************************
 
-SetCache:					#Not implemented
-		blr
+SetCache:
+		CFUNC	WarpSetCache
 
 #********************************************************************************************
 
@@ -1624,7 +1628,7 @@ GetInfo:
 		lwz	r3,0(r29)
 		loadreg	r20,PPCINFO_CPU
 		sub	r3,r3,r20
-		cmpwi	r3,7
+		cmplwi	r3,7
 		bgt	.NxtGITag	
 		rlwinm	r0,r3,2,0,29
 		lwzx	r20,r23,r0

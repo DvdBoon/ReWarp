@@ -8,6 +8,15 @@
 #include <proto/exec.h>
 #include <proto/dos.h>
 
+#define CACHE_DCACHEFLUSH   5
+#define CACHE_ICACHEINV     10
+
+#define PPCINFO_CPU         0x80102000
+#define PPCINFO_CPUCLOCK    0x80102007
+
+#define LI_R3               0x38600000
+#define BLR                 0x4e800020
+
 #define LVO(base, offset) (*(APTR *)((UBYTE *)(base) + (offset) + 2))
 
 #define CALL1(type, offset, a) \
@@ -65,6 +74,9 @@
 #define WaitPPC(s)              CALL1(ULONG, -492, s)
 #define Signal68K(t, s)         CALL2(void, -504, t, s)
 #define WaitTime(s, t)          CALL2(ULONG, -552, s, t)
+
+#define SetCache(f, a, n)       CALL3(void, -510, f, a, n)
+#define GetInfo(t)              CALL1(void, -594, t)
 
 #define CreateMsgPortPPC()      CALL1(struct MsgPort *, -600, 0)
 #define DeleteMsgPortPPC(p)     CALL1(void, -606, p)
@@ -419,6 +431,49 @@ static void TestSignals(void)
     FreeSignalPPC(bit);
 }
 
+static void TestCache(void)
+{
+    ULONG *code = IExec->AllocVecTags(2 * sizeof(ULONG), AVT_Type, MEMF_EXECUTABLE, TAG_DONE);
+    BOOL good = TRUE;
+
+    if (!code)
+    {
+        Check("SetCache memory", FALSE);
+        return;
+    }
+
+    code[1] = BLR;
+    for (ULONG value = 0; value < 1000; value++)
+    {
+        code[0] = LI_R3 | value;
+        SetCache(CACHE_DCACHEFLUSH, code, 2 * sizeof(ULONG));
+        SetCache(CACHE_ICACHEINV, code, 2 * sizeof(ULONG));
+        good = good && (((ULONG (*)(void))code)() == value);
+    }
+    Check("SetCache range", good);
+
+    code[0] = LI_R3 | 1234;
+    SetCache(CACHE_DCACHEFLUSH, NULL, 0);
+    SetCache(CACHE_ICACHEINV, NULL, 0);
+    Check("SetCache all", ((ULONG (*)(void))code)() == 1234);
+
+    IExec->FreeVec(code);
+}
+
+static void TestInfo(void)
+{
+    struct TagItem tags[] =
+    {
+        { PPCINFO_CPU - 1,  1 },
+        { PPCINFO_CPUCLOCK, 0 },
+        { TAG_DONE,         0 }
+    };
+
+    GetInfo(tags);
+    Check("GetInfo low tag", tags[0].ti_Data == 1);
+    Check("GetInfo clock", tags[1].ti_Data != 0);
+}
+
 int main(void)
 {
     WarpBase = IExec->OpenLibrary("powerpc.library", 18);
@@ -443,6 +498,8 @@ int main(void)
     TestSemaphores();
     TestMessages();
     TestSignals();
+    TestCache();
+    TestInfo();
 
     IExec->CloseLibrary(WarpBase);
 

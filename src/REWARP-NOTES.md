@@ -151,6 +151,11 @@ queue of a semaphore would leave the semaphore broken. Nothing is freed under `D
 - `RawDoFmtPPC`: PutChProc returns the new PutChData, which is passed on to the
   next call.
 
+- `GetInfo`: tags below `PPCINFO_CPU` are skipped, like the ones it does not know.
+- `INITFUNC` returns 0 when something failed to open or the machine is not known, so
+  that `OpenLibrary` fails. r22 is the return value and is only set in the three setup
+  parts. What was opened before the failure is not closed again.
+
 ## C functions
 
 ### Library base (`warpbase.h`)
@@ -181,6 +186,13 @@ queue of a semaphore would leave the semaphore broken. Nothing is freed under `D
 - Both sides allocate an XMsg in the same way, because one side may free what the other allocated. The length is header plus body, rounded up to 32.
 - `PutMsg` overwrites the node type. `PutXMsg` sets the XMsg type again before `Enable()`, so before the receiver can run.
 - `Forbid()` keeps a port or semaphore from disappearing between finding it and using it.
+
+### Caches (`cache.c`)
+
+- `SetCache` exists on the PowerPC side and on the 68k side (`SetCache68K`). Both end in OS4's `CacheClearE`. Without an address or a length it works on the whole cache.
+- `CACHE_DCACHEINV` writes the data back first. Only throwing it away could lose data of other programs in the same cache line.
+- `CACHE_ICACHEINV` also writes the data cache back, so new code is in memory before it is read again.
+- Switching caches on or off, locking them and the L2 functions do nothing. They would change the whole OS4 system.
 
 ### Build (`Makefile`)
 
