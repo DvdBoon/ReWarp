@@ -365,7 +365,8 @@ int main(int argc, char **argv)
         if (badJump)
         {
             printf("A PPC task now makes a wrong jump. The system must report a crash in\n"
-                   "\"aligntest task\" and go on working.\n");
+                   "\"aligntest task\" and go on working. The prompt does not come back, because\n"
+                   "OS4 keeps this program until the crashed task is gone.\n");
         }
         if (RunTask(badJump ? (APTR)BadJump : (APTR)Child) && finished)
         {

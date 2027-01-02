@@ -278,7 +278,7 @@ These are native OS4 programs. They call ReWarp the way a WarpOS program does, t
 - `tasktest DELETE` also deletes a task that is still running.
 
 - `aligntest` does every float load and store on addresses that are not aligned, also over the end of a page, and checks the result. Start it without arguments from a shell. It needs version 18.9. The column "handled" is the number of times ReWarp's handler did the work, and "wrong" must be 0 everywhere. When all "handled" numbers are 0, the CPU did everything itself and the handler was not tested. The last lines show what `dcbz` clears.
-- `aligntest BADJUMP` lets a task jump to an address without memory. OS4 must report a crash in "aligntest task" and go on working. Restart the computer after it.
+- `aligntest BADJUMP` lets a task jump to an address without memory. OS4 must report a crash in "aligntest task" and go on working. Restart the computer after it. The prompt does not come back and the shell reports unfreed signals. PPC tasks are made with `NP_Child`, because their code is in the program that started them, and OS4 does not unload a program while such a task exists. A crashed task never ends.
 
 ### WarpOS test program (`tests/warpos`)
 
