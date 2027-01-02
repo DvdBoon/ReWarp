@@ -1,9 +1,12 @@
 #include <stdio.h>
+#include <string.h>
 
 #include <exec/exec.h>
 #include <devices/timer.h>
+#include <dos/dostags.h>
 #include <utility/tagitem.h>
 #include <proto/exec.h>
+#include <proto/dos.h>
 
 #define LVO(base, offset) (*(APTR *)((UBYTE *)(base) + (offset) + 2))
 
@@ -30,35 +33,62 @@
 #define CmpTimePPC(d, s)        CALL2(LONG, -702, d, s)
 #define NewListPPC(l)           CALL1(void, -774, l)
 
+#define AllocVecPPC(s, f, a)    CALL3(UBYTE *, -324, s, f, a)
+#define FreeVecPPC(m)           CALL1(LONG, -330, m)
+#define FreeAllMem()            CALL1(void, -654, 0)
+#define CopyMemPPC(s, d, n)     CALL3(void, -660, s, d, n)
+#define CreatePoolPPC(f, p, t)  CALL3(APTR, -816, f, p, t)
+#define DeletePoolPPC(p)        CALL1(void, -822, p)
+#define AllocPooledPPC(p, s)    CALL2(UBYTE *, -828, p, s)
+#define FreePooledPPC(p, m, s)  CALL3(void, -834, p, m, s)
+
+#define InitSemaphorePPC(s)             CALL1(LONG, -354, s)
+#define FreeSemaphorePPC(s)             CALL1(void, -360, s)
+#define AddSemaphorePPC(s)              CALL1(LONG, -366, s)
+#define RemSemaphorePPC(s)              CALL1(void, -372, s)
+#define ObtainSemaphorePPC(s)           CALL1(void, -378, s)
+#define AttemptSemaphorePPC(s)          CALL1(LONG, -384, s)
+#define ReleaseSemaphorePPC(s)          CALL1(void, -390, s)
+#define FindSemaphorePPC(n)             CALL1(APTR, -396, n)
+#define TrySemaphorePPC(s, t)           CALL2(LONG, -750, s, t)
+#define ObtainSemaphoreSharedPPC(s)     CALL1(void, -786, s)
+#define AttemptSemaphoreSharedPPC(s)    CALL1(LONG, -792, s)
+#define ProcurePPC(s, m)                CALL2(void, -798, s, m)
+#define VacatePPC(s, m)                 CALL2(void, -804, s, m)
+#define AddUniqueSemaphorePPC(s)        CALL1(LONG, -858, s)
+
+#define CreateMsgPortPPC()      CALL1(struct MsgPort *, -600, 0)
+#define DeleteMsgPortPPC(p)     CALL1(void, -606, p)
+#define AddPortPPC(p)           CALL1(void, -612, p)
+#define RemPortPPC(p)           CALL1(void, -618, p)
+#define FindPortPPC(n)          CALL1(struct MsgPort *, -624, n)
+#define WaitPortPPC(p)          CALL1(struct Message *, -630, p)
+#define PutMsgPPC(p, m)         CALL2(void, -636, p, m)
+#define GetMsgPPC(p)            CALL1(struct Message *, -642, p)
+#define ReplyMsgPPC(m)          CALL1(void, -648, m)
+#define AllocXMsgPPC(s, p)      CALL2(struct Message *, -666, s, p)
+#define FreeXMsgPPC(m)          CALL1(void, -672, m)
+#define PutXMsgPPC(p, m)        CALL2(void, -678, p, m)
+#define SetReplyPortPPC(m, p)   CALL2(struct MsgPort *, -708, m, p)
+#define PutPublicMsgPPC(n, m)   CALL2(LONG, -846, n, m)
+#define AddUniquePortPPC(p)     CALL1(LONG, -852, p)
+
+#define NT_XMSGPPC              103
+
+static struct Library *WarpBase;
 static int failed;
 
 static void Check(const char *name, int good)
 {
-    printf("%-12s %s\n", name, good ? "ok" : "FAILED");
+    printf("%-14s %s\n", name, good ? "ok" : "FAILED");
     if (!good)
     {
         failed++;
     }
 }
 
-int main(void)
+static void TestListsAndTime(void)
 {
-    struct Library *WarpBase = IExec->OpenLibrary("powerpc.library", 18);
-
-    if (!WarpBase)
-    {
-        printf("Could not open powerpc.library 18\n");
-        return 20;
-    }
-
-    printf("powerpc.library %u.%u\n", WarpBase->lib_Version, WarpBase->lib_Revision);
-    if ((WarpBase->lib_Version != 18) || (WarpBase->lib_Revision < 3))
-    {
-        printf("This is not the second trial build (18.3). Is the old library still in memory?\n");
-        IExec->CloseLibrary(WarpBase);
-        return 20;
-    }
-
     struct List list;
     struct Node a = { 0 }, b = { 0 }, c = { 0 };
     a.ln_Name = (STRPTR)"a"; a.ln_Pri = 5;
@@ -115,6 +145,249 @@ int main(void)
 
     LONG less = CmpTimePPC(&t, &s), more = CmpTimePPC(&s, &t);
     Check("CmpTime", (less > 0) && (more < 0) && !CmpTimePPC(&t, &t));
+}
+
+static int IsFilled(const UBYTE *memory, ULONG size, UBYTE value)
+{
+    while (size--)
+    {
+        if (*memory++ != value)
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void TestMemory(void)
+{
+    int cleared = 1, aligned = 1, freed = 1;
+
+    for (ULONG align = 0; align <= 4096; align = align ? align * 2 : 1)
+    {
+        UBYTE *memory = AllocVecPPC(1000, MEMF_CLEAR, align);
+        if (!memory)
+        {
+            aligned = 0;
+            break;
+        }
+        aligned &= !((ULONG)memory & 31) && (!align || !((ULONG)memory & (align - 1)));
+        cleared &= IsFilled(memory, 1000, 0);
+        memset(memory, 0x55, 1000);
+        freed &= !FreeVecPPC(memory);
+    }
+    Check("AllocVec", aligned && cleared);
+    Check("FreeVec", freed && !FreeVecPPC(NULL));
+
+    UBYTE *first = AllocVecPPC(5000, MEMF_ANY, 0), *second = AllocVecPPC(5000, MEMF_CLEAR, 128);
+    if (first && second)
+    {
+        memset(first, 0x33, 5000);
+        CopyMemPPC(first + 1, second + 3, 4000);
+    }
+    Check("CopyMem", first && second && !second[2] && IsFilled(second + 3, 4000, 0x33) && !second[4003]);
+    FreeAllMem();
+    FreeAllMem();
+    Check("FreeAllMem", 1);
+
+    APTR pool = CreatePoolPPC(MEMF_CLEAR, 8192, 4096);
+    UBYTE *small = pool ? AllocPooledPPC(pool, 100) : NULL;
+    UBYTE *large = pool ? AllocPooledPPC(pool, 6000) : NULL;
+    Check("Pools", small && large && IsFilled(small, 100, 0) && IsFilled(large, 6000, 0)
+          && !AllocPooledPPC(pool, 0) && !AllocPooledPPC(NULL, 10));
+    if (small)
+    {
+        FreePooledPPC(pool, small, 100);
+    }
+    if (pool)
+    {
+        DeletePoolPPC(pool);
+    }
+}
+
+static struct SignalSemaphore semaphore;
+static struct Task *mainTask;
+static ULONG readyMask, holdTime;
+
+static LONG Holder(STRPTR args __attribute__((unused)), LONG length __attribute__((unused)), struct ExecBase *sysbase __attribute__((unused)))
+{
+    IExec->ObtainSemaphore(&semaphore);
+    IExec->Signal(mainTask, readyMask);
+    IDOS->Delay(holdTime);
+    IExec->ReleaseSemaphore(&semaphore);
+    IExec->Signal(mainTask, readyMask);
+    return 0;
+}
+
+static int StartHolder(ULONG ticks)
+{
+    holdTime = ticks;
+    IExec->SetSignal(0, readyMask);
+    if (!IDOS->CreateNewProcTags(NP_Entry, Holder, NP_Name, "ReWarp semaphore test", NP_Child, TRUE, TAG_DONE))
+    {
+        return 0;
+    }
+    IExec->Wait(readyMask);
+    return 1;
+}
+
+static LONG Ticks(void)
+{
+    struct DateStamp now;
+
+    IDOS->DateStamp(&now);
+    return (now.ds_Days * 1440 + now.ds_Minute) * 3000 + now.ds_Tick;
+}
+
+static void TestSemaphores(void)
+{
+    static struct SignalSemaphore named, other;
+
+    Check("InitSemaphore", InitSemaphorePPC(&semaphore) == -1);
+    ObtainSemaphorePPC(&semaphore);
+    Check("Obtain", (semaphore.ss_NestCount == 1) && (semaphore.ss_Owner == mainTask));
+    Check("Attempt", (AttemptSemaphorePPC(&semaphore) == -1) && (semaphore.ss_NestCount == 2));
+    ReleaseSemaphorePPC(&semaphore);
+    ReleaseSemaphorePPC(&semaphore);
+    Check("Release", !semaphore.ss_NestCount);
+
+    ObtainSemaphoreSharedPPC(&semaphore);
+    Check("Shared", (AttemptSemaphoreSharedPPC(&semaphore) == -1) && (semaphore.ss_NestCount == 2));
+    ReleaseSemaphorePPC(&semaphore);
+    ReleaseSemaphorePPC(&semaphore);
+
+    Check("Try free", TrySemaphorePPC(&semaphore, 0) == -1);
+    ReleaseSemaphorePPC(&semaphore);
+
+    BYTE signal = IExec->AllocSignal(-1);
+    readyMask = 1UL << signal;
+    if (StartHolder(50))
+    {
+        LONG start = Ticks();
+        LONG attempt = AttemptSemaphorePPC(&semaphore);
+        LONG shared = AttemptSemaphoreSharedPPC(&semaphore);
+        LONG timedOut = TrySemaphorePPC(&semaphore, 300000);
+        LONG waited = Ticks() - start;
+
+        Check("Attempt held", !attempt && !shared);
+        printf("             timeout of 15 ticks took %ld\n", (long)waited);
+        Check("Try timeout", !timedOut && (waited >= 14) && (waited < 45));
+
+        LONG granted = TrySemaphorePPC(&semaphore, 5000000);
+        waited = Ticks() - start;
+        printf("             release after 50 ticks seen at %ld\n", (long)waited);
+        Check("Try granted", (granted == -1) && (waited < 150) && (semaphore.ss_Owner == mainTask));
+        if (granted)
+        {
+            ReleaseSemaphorePPC(&semaphore);
+        }
+        IExec->Wait(readyMask);
+    }
+    else
+    {
+        Check("Start holder", 0);
+    }
+    IExec->FreeSignal(signal);
+
+    struct MsgPort *port = CreateMsgPortPPC();
+    if (port)
+    {
+        struct SemaphoreMessage bid;
+
+        memset(&bid, 0, sizeof(bid));
+        bid.ssm_Message.mn_ReplyPort = port;
+        ProcurePPC(&semaphore, &bid);
+        struct Message *reply = WaitPortPPC(port);
+        GetMsgPPC(port);
+        Check("Procure", (reply == &bid.ssm_Message) && (bid.ssm_Semaphore == &semaphore));
+        VacatePPC(&semaphore, &bid);
+        Check("Vacate", !semaphore.ss_NestCount);
+        DeleteMsgPortPPC(port);
+    }
+    FreeSemaphorePPC(&semaphore);
+
+    memset(&named, 0, sizeof(named));
+    memset(&other, 0, sizeof(other));
+    named.ss_Link.ln_Name = other.ss_Link.ln_Name = (STRPTR)"ReWarp test semaphore";
+    Check("AddSemaphore", (AddSemaphorePPC(&named) == -1)
+          && (FindSemaphorePPC("ReWarp test semaphore") == &named));
+    Check("AddUnique", AddUniqueSemaphorePPC(&other) == 0);
+    RemSemaphorePPC(&named);
+    Check("RemSemaphore", !FindSemaphorePPC("ReWarp test semaphore"));
+    Check("AddUnique 2", AddUniqueSemaphorePPC(&other) == -1);
+    RemSemaphorePPC(&other);
+}
+
+static void TestMessages(void)
+{
+    struct MsgPort *port = CreateMsgPortPPC(), *reply = CreateMsgPortPPC();
+
+    Check("CreatePort", port && reply);
+    if (!port || !reply)
+    {
+        return;
+    }
+
+    port->mp_Node.ln_Name = (STRPTR)"ReWarp test port";
+    AddPortPPC(port);
+    Check("FindPort", FindPortPPC("ReWarp test port") == port);
+
+    reply->mp_Node.ln_Name = port->mp_Node.ln_Name;
+    Check("AddUnique", AddUniquePortPPC(reply) == 0);
+
+    struct Message *message = AllocXMsgPPC(100, reply);
+    Check("AllocXMsg", message && !((ULONG)message & 31) && (message->mn_Length == 128)
+          && (message->mn_ReplyPort == reply));
+    if (message)
+    {
+        PutXMsgPPC(port, message);
+        Check("PutXMsg", (WaitPortPPC(port) == message) && (message->mn_Node.ln_Type == NT_XMSGPPC)
+              && (GetMsgPPC(port) == message) && !GetMsgPPC(port));
+
+        ReplyMsgPPC(message);
+        Check("ReplyMsg", GetMsgPPC(reply) == message);
+
+        Check("SetReplyPort", (SetReplyPortPPC(message, NULL) == reply) && !message->mn_ReplyPort);
+
+        PutMsgPPC(port, message);
+        Check("PutMsg", GetMsgPPC(port) == message);
+
+        Check("PutPublicMsg", (PutPublicMsgPPC("ReWarp test port", message) == -1)
+              && (GetMsgPPC(port) == message) && !PutPublicMsgPPC("ReWarp no such port", message));
+        FreeXMsgPPC(message);
+    }
+
+    RemPortPPC(port);
+    Check("RemPort", !FindPortPPC("ReWarp test port"));
+    port->mp_Node.ln_Name = reply->mp_Node.ln_Name = NULL;
+    DeleteMsgPortPPC(port);
+    DeleteMsgPortPPC(reply);
+    DeleteMsgPortPPC(NULL);
+}
+
+int main(void)
+{
+    WarpBase = IExec->OpenLibrary("powerpc.library", 18);
+
+    if (!WarpBase)
+    {
+        printf("Could not open powerpc.library 18\n");
+        return 20;
+    }
+
+    printf("powerpc.library %u.%u\n", WarpBase->lib_Version, WarpBase->lib_Revision);
+    if ((WarpBase->lib_Version != 18) || (WarpBase->lib_Revision < 4))
+    {
+        printf("This is older than version 18.4. Is the old library still in memory?\n");
+        IExec->CloseLibrary(WarpBase);
+        return 20;
+    }
+
+    mainTask = IExec->FindTask(NULL);
+    TestListsAndTime();
+    TestMemory();
+    TestSemaphores();
+    TestMessages();
 
     IExec->CloseLibrary(WarpBase);
 

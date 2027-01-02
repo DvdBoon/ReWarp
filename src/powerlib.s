@@ -62,7 +62,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		stb	r11,LN_PRI(r3)
 		stb	r0,libwarp_CacheFlag(r3)
 		lwz	r4,Data_LibBase(r5)
-		li	r0,3
+		li	r0,4
 		stw	r9,lib_IdString(r3)
 		sth	r0,lib_Revision(r3)
 		stw	r5,libwarp_IExec(r3)
@@ -981,43 +981,12 @@ PowerDebugMode68K:
 #********************************************************************************************
 
 AllocVec3268K:
-		prolog
-
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		lwz	r31,REG68K_A6(r3)
-		loadreg	r5,MEMF_CLEAR|MEMF_CHIP|MEMF_REVERSE
-		lwz	r0,REG68K_D1(r3)
-		lwz	r4,REG68K_D0(r3)
-		and	r5,r0,r5
-		lwz	r30,libwarp_IExec(r31)
-		CALLOS	r30,AllocVec
-			
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpAllocVec32
 
 #********************************************************************************************
 
 FreeVec3268K:
-		prolog
-
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		lwz	r31,REG68K_A6(r3)
-		lwz	r4,REG68K_A1(r3)
-		lwz	r30,libwarp_IExec(r31)	
-		CALLOS	r30,FreeVec
-				
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpFreeVec32
 
 #********************************************************************************************
 
@@ -1059,83 +1028,17 @@ SPrintF68K68K:
 #********************************************************************************************
 
 AllocXMsg68K:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		stwu	r26,-4(r13)
-		stwu	r25,-4(r13)
-		
-		lwz	r30,REG68K_A6(r3)
-		lwz	r29,REG68K_D0(r3)
-		lwz	r31,libwarp_IExec(r30)
-		addi	r28,r29,MN_SIZE+31
-		lwz	r25,REG68K_A0(r3)				
-		rlwinm	r28,r28,0,0,26
-		loadreg	r5,MEMF_SHARED|MEMF_CLEAR
-		mr	r4,r28
-		CALLOS	r31,AllocVec
-		mr.	r26,r3		
-		beq	.NoXMem
-		
-		sth	r28,MN_LENGTH(r26)
-		stw	r25,MN_REPLYPORT(r26)
-
-.NoXMem:	lwz	r25,0(r13)
-		lwz	r26,4(r13)
-		lwz	r28,8(r13)
-		lwz	r29,12(r13)
-		lwz	r30,16(r13)
-		lwz	r31,20(r13)
-		addi	r13,r13,24
-		
-		epilog
-
+		CFUNC	WarpAllocXMsg68K
 
 #********************************************************************************************
 
 FreeXMsg68K:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		lwz	r30,REG68K_A6(r3)
-		lwz	r4,REG68K_A0(r3)
-		lwz	r31,libwarp_IExec(r30)
-		
-		CALLOS	r31,FreeVec
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpFreeXMsg68K
 
 #********************************************************************************************
 
 PutXMsg68K:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		li	r0,NT_XMSG68K
-		lwz	r30,REG68K_A6(r3)
-		lwz	r5,REG68K_A1(r3)
-		lwz	r31,libwarp_IExec(r30)
-		lwz	r4,REG68K_A0(r3)
-		stb	r0,LN_TYPE(r5)
-		
-		CALLOS	r31,PutMsg
-
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpPutXMsg68K
 
 #********************************************************************************************
 
@@ -1390,90 +1293,13 @@ Run68KLowLevel:
 
 #********************************************************************************************
 
-AllocVecPPC:	
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		addi	r4,r4,32
-		
-		lwz	r31,libwarp_IExec(r30)
-		loadreg	r0,MEMF_CLEAR|MEMF_CHIP|MEMF_REVERSE
-		and	r5,r5,r0
-		
-		CALLOS	r31,AllocVec
-		
-		mr.	r29,r3
-		beq	.MemError
-
-		li	r4,0
-		CALLOS	r31,FindTask
-		
-		stw	r3,8(r29)
-		la	r4,libwarp_MemSem(r30)
-		CALLOS	r31,ObtainSemaphore
-		
-		la	r4,libwarp_MemList(r30)
-		mr	r5,r29
-		CALLOS	r31,AddHead
-		
-		la	r4,libwarp_MemSem(r30)
-		CALLOS	r31,ReleaseSemaphore
-		
-		addi	r3,r29,32
-		
-.MemError:	lwz	r27,0(r13)
-		lwz	r29,4(r13)
-		lwz	r30,8(r13)
-		lwz	r31,12(r13)
-		addi	r13,r13,16
-		
-		epilog
+AllocVecPPC:
+		CFUNC	WarpAllocVec
 
 #********************************************************************************************
 
 FreeVecPPC:
-		mr.	r4,r4
-		bne	.DoFreeVec
-		li	r3,MEMERR_SUCCESS
-		blr
-
-.DoFreeVec:	prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		subi	r29,r4,32
-		
-		lwz	r31,libwarp_IExec(r30)
-		la	r4,libwarp_MemSem(r30)
-		CALLOS	r31,ObtainSemaphore
-		
-		mr	r4,r29
-		CALLOS	r31,Remove
-		
-		la	r4,libwarp_MemSem(r30)
-		CALLOS	r31,ReleaseSemaphore
-		
-		mr	r4,r29
-		CALLOS	r31,FreeVec
-		
-		li	r3,0
-		
-		lwz	r27,0(r13)
-		lwz	r29,4(r13)
-		lwz	r30,8(r13)
-		lwz	r31,12(r13)
-		addi	r13,r13,16
-		
-		epilog
+		CFUNC	WarpFreeVec
 
 #********************************************************************************************
 
@@ -2113,25 +1939,7 @@ FindTaskPPC:
 #********************************************************************************************
 
 InitSemaphorePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,InitSemaphore
-		
-		li	r3,SSPPC_SUCCESS
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpInitSemaphore
 
 #********************************************************************************************
 
@@ -2141,124 +1949,32 @@ FreeSemaphorePPC:					#Not needed
 #********************************************************************************************
 
 AddSemaphorePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,AddSemaphore
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpAddSemaphore
 
 #********************************************************************************************
 
 RemSemaphorePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,RemSemaphore
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpRemSemaphore
 
 #********************************************************************************************
 
 ObtainSemaphorePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,ObtainSemaphore
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpObtainSemaphore
 
 #********************************************************************************************
 
 AttemptSemaphorePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,AttemptSemaphore
-		
-		cntlzw	r31,r3
-		rlwinm	r31,r31,27,5,31
-		subi	r3,r31,1
-
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-
-		epilog
+		CFUNC	WarpAttemptSemaphore
 
 #********************************************************************************************
 
 ReleaseSemaphorePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,ReleaseSemaphore
-
-		lwz	r27,0(r13)		
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpReleaseSemaphore
 
 #********************************************************************************************
 
 FindSemaphorePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,FindSemaphore
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpFindSemaphore
 
 #********************************************************************************************
 
@@ -2572,6 +2288,7 @@ ModifyFPExc:
 
 #********************************************************************************************
 
+		.global	WaitTime
 WaitTime:
 		mr.	r5,r5
 		beq	WaitPPC
@@ -2935,342 +2652,72 @@ GetInfo:
 #********************************************************************************************
 
 CreateMsgPortPPC:
-
-		prolog
-
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-
-		li      r29,100
-		li      r4,ASOT_PORT
-		loadreg	r0,ASOPORT_Size
-		lwz	r31,libwarp_IExec(r30)
-		stw     r0,8(r1)
-		li      r0,TAG_DONE
-		stw     r0,16(r1)
-		stw     r29,12(r1)
-		CALLOS	r31,AllocSysObjectTags
-
-		lwz	r27,0(r13)
-		lwz	r29,4(r13)
-		lwz	r30,8(r13)
-		lwz	r31,12(r13)
-		addi	r13,r13,16
-
-		epilog
+		CFUNC	WarpCreateMsgPort
 
 #********************************************************************************************
 
 DeleteMsgPortPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		mr      r5,r4
-		li      r4,ASOT_PORT
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,FreeSysObject
-
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-
-		epilog
+		CFUNC	WarpDeleteMsgPort
 
 #********************************************************************************************
 
 AddPortPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,AddPort
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpAddPort
 
 #********************************************************************************************
 
 RemPortPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,RemPort
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpRemPort
 
 #********************************************************************************************
 
 FindPortPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,FindPort
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpFindPort
 
 #********************************************************************************************
 
 WaitPortPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,WaitPort
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpWaitPort
 
 #********************************************************************************************
 
 PutMsgPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,PutMsg
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpPutMsg
 
 #********************************************************************************************
 
 GetMsgPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,GetMsg
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpGetMsg
 
 #********************************************************************************************
 
 ReplyMsgPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,ReplyMsg
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpReplyMsg
 
 #********************************************************************************************
 
 FreeAllMem:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		stwu	r26,-4(r13)
-
-		mr	r30,r3
-		lwz	r31,libwarp_IExec(r30)
-		la	r4,libwarp_MemSem(r30)
-		CALLOS	r31,ObtainSemaphore
-		
-		li	r4,0
-		CALLOS	r31,FindTask
-		
-		mr	r26,r3
-		lwz	r29,libwarp_MemList(r30)
-.NxtInList:	lwz	r28,LN_SUCC(r29)
-		mr.	r28,r28
-		beq	.EndOfList
-		lwz	r0,8(r29)
-		cmpw	r26,r0
-		beq	.FndTask
-.GetNxtList:	mr	r29,r28
-		b	.NxtInList
-		
-.FndTask:	mr	r4,r29
-		CALLOS	r31,Remove
-		
-		mr	r4,r29
-		CALLOS	r31,FreeVec
-		
-		b	.GetNxtList		
-
-.EndOfList:	la	r4,libwarp_MemSem(r30)
-		CALLOS	r31,ReleaseSemaphore
-		
-		lwz	r26,0(r13)
-		lwz	r28,4(r13)
-		lwz	r29,8(r13)
-		lwz	r30,12(r13)
-		lwz	r31,16(r13)
-		addi	r13,r13,20
-		
-		epilog
+		CFUNC	WarpFreeAllMem
 
 #********************************************************************************************
 
 CopyMemPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_IUtility(r30)
-		CALLOS	r31,MoveMem
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpCopyMem
 
 #********************************************************************************************
 
 AllocXMsgPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3		
-		mr      r29,r5
-		
-		loadreg	r5,MEMF_SHARED|MEMF_CLEAR
-		addi    r28,r4,MN_SIZE
-		lwz	r31,libwarp_IExec(r30)
-		mr      r4,r28
-		
-		CALLOS	r31,AllocVec
-		
-		mr.     r3,r3
-		beq-    .NoMsgMem
-		sth     r28,MN_LENGTH(r3)
-		stw     r29,MN_REPLYPORT(r3)
-		
-.NoMsgMem:	lwz	r27,0(r13)
-		lwz	r28,4(r13)
-		lwz	r29,8(r13)
-		lwz	r30,12(r13)
-		lwz	r31,16(r13)
-		addi	r13,r13,20
-
-		epilog
+		CFUNC	WarpAllocXMsgPPC
 
 #********************************************************************************************
 
 FreeXMsgPPC:
-		prolog
-
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-
-		mr	r30,r3		
-		
-		lwz	r31,libwarp_IExec(r30)		
-		CALLOS	r31,FreeVec
-
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-
-		epilog
+		CFUNC	WarpFreeXMsgPPC
 
 #********************************************************************************************
 
 PutXMsgPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		li	r0,NT_XMSGPPC
-		stb	r0,LN_TYPE(r5)		
-		CALLOS	r31,PutMsg				#rewrite this function to preserve correct node type?
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpPutXMsgPPC
 
 #********************************************************************************************
 
@@ -3318,9 +2765,7 @@ CmpTimePPC:
 #********************************************************************************************
 
 SetReplyPortPPC:
-		lwz	r3,MN_REPLYPORT(r4)
-		stw	r5,MN_REPLYPORT(r4)
-		blr
+		CFUNC	WarpSetReplyPort
 
 #********************************************************************************************
 
@@ -3449,25 +2894,7 @@ SetNiceValue:
 #********************************************************************************************
 
 TrySemaphorePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,AttemptSemaphore
-		
-		cntlzw	r30,r3
-		rlwinm	r30,r30,27,5,31
-		subi	r3,r30,1
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpTrySemaphore
 
 #********************************************************************************************
 
@@ -3553,82 +2980,22 @@ SetExceptPPC:
 #********************************************************************************************
 
 ObtainSemaphoreSharedPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,ObtainSemaphoreShared
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpObtainSemaphoreShared
 
 #********************************************************************************************
 
 AttemptSemaphoreSharedPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,AttemptSemaphoreShared
-		
-		cntlzw	r31,r3
-		rlwinm	r31,r31,27,5,31
-		subi	r3,r31,1
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpAttemptSemaphoreShared
 
 #********************************************************************************************
 
 ProcurePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,Procure
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpProcure
 
 #********************************************************************************************
 
 VacatePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,Vacate
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpVacate
 
 #********************************************************************************************
 
@@ -3652,88 +3019,22 @@ CauseInterrupt:
 #********************************************************************************************
 
 CreatePoolPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		loadreg	r0,MEMF_CLEAR|MEMF_CHIP|MEMF_REVERSE
-		and	r4,r4,r0
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,CreatePool
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpCreatePool
 
 #********************************************************************************************
 
 DeletePoolPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3		
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,DeletePool
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpDeletePool
 
 #********************************************************************************************
 
 AllocPooledPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-
-		mr	r30,r3		
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,AllocPooled
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpAllocPooled
 
 #********************************************************************************************
 
 FreePooledPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,FreePooled
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpFreePooled
 
 #********************************************************************************************
 
@@ -3785,116 +3086,17 @@ RawDoFmtPPC:
 #********************************************************************************************
 
 PutPublicMsgPPC:
-   		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		
-		mr      r29,r5
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,FindPort
-    
-		mr.     r4,r3
-		beq	.NoPortFound
-    
-		mr      r5,r29
-		CALLOS	r31,PutMsg
-		
-		li	r3,-1
-
-.NoPortFound:	lwz	r29,0(r13)
-		lwz	r30,4(r13)
-		lwz	r31,8(r13)
-		addi	r13,r13,12
-		
-		epilog
+		CFUNC	WarpPutPublicMsg
 
 #********************************************************************************************
 
 AddUniquePortPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		
-		mr	r30,r3
-		mr	r29,r4
-		
-		lwz	r31,libwarp_IExec(r30)
-		la	r4,libwarp_PortSem(r30)		
-		CALLOS	r31,ObtainSemaphore
-		
-		lwz	r4,LN_NAME(r29)
-		CALLOS	r31,FindPort
-		
-		mr.	r28,r3
-		li	r28,UNIPORT_NOTUNIQUE
-		bne	.ExitUPort
-		
-		mr	r4,r29
-		CALLOS	r31,AddPort
-		
-		li	r28,UNIPORT_SUCCESS
-		
-.ExitUPort:	la	r4,libwarp_PortSem(r30)		
-		CALLOS	r31,ReleaseSemaphore
-		
-		mr	r3,r28
-		
-		lwz	r28,0(r13)
-		lwz	r29,4(r13)
-		lwz	r30,8(r13)
-		lwz	r31,12(r13)
-		addi	r13,r13,16
-		
-		epilog		
+		CFUNC	WarpAddUniquePort
 
 #********************************************************************************************
 
 AddUniqueSemaphorePPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		
-		mr	r30,r3
-		mr	r29,r4
-		
-		lwz	r31,libwarp_IExec(r30)
-		la	r4,libwarp_SemSem(r30)		
-		CALLOS	r31,ObtainSemaphore
-		
-		lwz	r4,LN_NAME(r29)
-		CALLOS	r31,FindSemaphore
-		
-		mr.	r28,r3
-		li	r28,UNISEM_NOTUNIQUE
-		bne	.ExitUSem
-		
-		mr	r4,r29
-		CALLOS	r31,AddSemaphore
-		
-		li	r28,UNISEM_SUCCESS
-		
-.ExitUSem:	la	r4,libwarp_SemSem(r30)		
-		CALLOS	r31,ReleaseSemaphore
-		
-		mr	r3,r28
-		
-		lwz	r28,0(r13)
-		lwz	r29,4(r13)
-		lwz	r30,8(r13)
-		lwz	r31,12(r13)
-		addi	r13,r13,16
-		
-		epilog		
+		CFUNC	WarpAddUniqueSemaphore
 
 #********************************************************************************************
 
@@ -3938,7 +3140,7 @@ WipeOut:
 .asciz	"wo2097_mixer"
 
 IDString:	
-.asciz	"$VER: powerpc.library 18.3 (1-jan-27)"
+.asciz	"$VER: powerpc.library 18.4 (2-jan-27)"
 
 StringFormat:		.asciz	"%s"
 UnSupportedString:	.asciz	"Unsupported function! Process: %s Function: %s\n"

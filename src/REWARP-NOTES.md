@@ -81,7 +81,6 @@ because names are not unique.
 
 - `SPrintF` and `SPrintF68K`: the text is printed through `StringFormat`, because
   the text itself may contain a %.
-- `AllocXMsg68K`: the length is header plus body, rounded up to 32.
 - `WaitTime`: tv_micro must be below 1000000.
 - `RawDoFmtPPC`: PutChProc returns the new PutChData, which is passed on to the
   next call.
@@ -97,11 +96,32 @@ because names are not unique.
 - WarpOS programs do not call the C functions directly. Each one has a `CFUNC` entry in `powerlib.s`.
 - `prolog` and `epilog` keep LR, CR, r2 and r13 in ReWarp's own stack frame. The C code therefore never touches the frame of the WarpOS program, where it could write in a way WarpOS does not expect.
 
+### Memory (`memory.c`)
+
+- WarpOS gives at least 32-byte alignment. `AllocVecPPC` also takes a larger one. An alignment that is not a multiple of 32 counts as 32, others are rounded up to a power of two.
+- Memory comes from `AllocVecTagList` as `MEMF_SHARED`, because WarpOS programs share it between tasks. `MEMF_CHIP` is ignored, as in WarpOS.
+- `struct TaskMemory` is the 32 bytes in front of an `AllocVecPPC` block. It holds the owner and the address to give to `FreeVec`.
+- `AllocVec32` has no header, so `FreeVec32` is a plain `FreeVec`.
+- `WarpFreeTaskMemory` frees everything that one process allocated with `AllocVecPPC`. `FreeAllMem` uses it for the calling task. It is not yet called when a task ends.
+- `AllocPooledPPC` returns 0 without a pool or a size, as WarpOS does. Pool memory has the alignment of OS4's `AllocPooled`, not WarpOS's 32 bytes.
+
+### Semaphores (`semaphores.c`)
+
+- `TrySemaphorePPC` tries again every 5 milliseconds until the timeout, which is in microseconds. It does not queue, so other tasks can go first when the semaphore is busy.
+- It does not use OS4's `AttemptSemaphoreWithSignal`. In the exec 53 source that function leaves the queue count one too high after a timeout, and the semaphore would then never be free again.
+
+### Messages (`messages.c`)
+
+- Both sides allocate an XMsg in the same way, because one side may free what the other allocated. The length is header plus body, rounded up to 32.
+- `PutMsg` overwrites the node type. `PutXMsg` sets the XMsg type again before `Enable()`, so before the receiver can run.
+- `Forbid()` keeps a port or semaphore from disappearing between finding it and using it.
+
 ### Build (`Makefile`)
 
 - `HOST=unix` is for the cross-compiler. It was built with the Docker image `walkero/amigagccondocker:os4-gcc11` (GCC 11.5.0).
 - `-msoft-float` keeps floating point instructions out of the C code.
 - `-mno-strict-align` is there because the library base is packed to 2 bytes. Without it GCC reads each pointer in two halves.
+- `-Wno-deprecated-declarations` is there for `CreatePool`.
 - `powerlib.s` is assembled with GNU as. For main at 1918679 this gave the same linked code as vasm.
 
 ## Test programs (`tests`)
@@ -113,6 +133,22 @@ without any output. The library itself is not started that way, so `-Wl,-s` is s
 
 Both are native OS4 programs. They call ReWarp the way a WarpOS program does, through the jump table below the library base.
 
-- `ctest` checks the functions that are written in C.
+- `ctest` checks the functions that are written in C, except the five that only 68k programs call: `AllocVec32`, `FreeVec32`, `AllocXMsg`, `FreeXMsg` and `PutXMsg`. For `TrySemaphorePPC` it starts a second process that holds the semaphore for a second.
 - `tasktest` starts and stops PPC tasks several times. It checks that they run, end, send their notify message and leave ReWarp's task list. It waits up to five seconds for each notify message.
 - `tasktest DELETE` also deletes a task that is still running.
+
+### WarpOS test program (`tests/warpos`)
+
+`warptest` is a real WarpOS program: a 68k Amiga executable with PowerPC code in it. It opens
+`powerpc.library` from the 68k side and calls the five functions that only the 68k side has
+(`AllocVec32`, `FreeVec32`, `AllocXMsg`, `FreeXMsg`, `PutXMsg`). It runs PowerPC code through
+`RunPPC`, and that code calls the library and calls back with `Run68K`. It needs version 18.4:
+older versions fail the checks for alignment and message type details.
+
+- `warptest.c` is the 68k part, `ppcpart.c` the PowerPC part. They are built with vbcc for
+  m68k-amigaos and for PowerPC (`-poweropen`), and linked with vlink (`-bamigaehf`).
+- The linker writes the PowerPC code as an ordinary code hunk (0x3E9). The hunk loader in the
+  old OS4 sources does not know the PowerPC hunk type 0x4E9, so a program that has one may not
+  load. This has not been tried on a current OS4.
+- Floating point values are written as raw words on the 68k side, so that part needs no
+  68k math library.

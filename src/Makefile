@@ -5,12 +5,12 @@ include Makefile.inc.$(strip $(HOST))
 CC	= $(CROSS)gcc
 AS	= $(CROSS)as
 ASOPTS	= -mregnames -m403 -many
-CFLAGS	= -O2 -Wall -Wextra -Werror -ffreestanding -fno-common -msoft-float -mno-strict-align -D__USE_BASETYPE__
+CFLAGS	= -O2 -Wall -Wextra -Werror -ffreestanding -fno-common -msoft-float -mno-strict-align -Wno-deprecated-declarations -D__USE_BASETYPE__
 LDOPTS	= -nostdlib -Wl,-e,_start -Wl,-s
 LHA	= lha
 
 DISTRIBUTION = ReWarp.lha
-OBJS	= powerlib.o lists.o tags.o timeval.o
+OBJS	= powerlib.o lists.o tags.o timeval.o semaphores.o memory.o messages.o
 POWERPC_LIB = powerpc.library
 
 $(POWERPC_LIB): $(OBJS)

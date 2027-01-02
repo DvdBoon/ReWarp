@@ -76,4 +76,20 @@ WARP_OFFSET(PseudoTaskList,  296);
 WARP_OFFSET(TaskSem,         308);
 _Static_assert(sizeof(struct WarpBase) == 354, "WarpBase size");
 
+struct Regs68K
+{
+    ULONG            D0, D1, D2, D3, D4, D5, D6, D7;
+    ULONG            A0, A1, A2, A3, A4, A5;
+    struct WarpBase *A6;
+    ULONG            A7;
+};
+
+_Static_assert(offsetof(struct Regs68K, A0) == 32, "Regs68K.A0");
+_Static_assert(offsetof(struct Regs68K, A6) == 56, "Regs68K.A6");
+
+ULONG WaitTime(struct WarpBase *base, ULONG signals, ULONG microseconds);
+
+APTR WarpAllocAligned(struct WarpBase *base, ULONG size, ULONG flags, ULONG alignment);
+void WarpFreeTaskMemory(struct WarpBase *base, struct Task *task);
+
 #endif
