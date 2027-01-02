@@ -75,6 +75,13 @@ queue of a semaphore would leave the semaphore broken. Nothing is freed under `D
 - `TaskGone` is also called after a normal end and after `DeleteTaskPPC`. The task is then no
   longer listed, so it does nothing. It gets the ID and not the address, because an address can
   be used again. The library is never unloaded, so the call is always safe.
+- In the old exec source a crashed task is linked in a list of Reaper.task through its own
+  `tc_Node`. A kill frees the task but does not take it out of that list, so the next crash
+  writes into the freed memory. `UnlinkCrashed` takes our tasks out first, in `TaskGone` and
+  before `DeleteTask`. It only does that when both neighbours are mapped and point back to the
+  task. The links of the task then point to itself, so a `Remove` by OS4 after it does no harm.
+- This is a suspected cause of the hang of the X5000 at a second crash in one session. It is not
+  proven.
 - When the killed task holds `TaskSem` or `MemSem`, `TaskGone` leaves everything as it is.
   Waiting for a semaphore of a task that is gone would stop the system.
 - If the program that waits for the notify message was killed first, its port no longer has a

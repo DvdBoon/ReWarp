@@ -633,6 +633,42 @@ void WarpTaskEnd(struct WarpBase *base, struct WarpTask *task)
     CleanUpTask(base, task, self);
 }
 
+static BOOL NeighboursMapped(struct WarpBase *base, const struct Node *node)
+{
+    struct MMUIFace *IMMU = (struct MMUIFace *)base->IExec->GetInterface(base->SysLib, "MMU", 1, NULL);
+    BOOL mapped = FALSE;
+
+    if (IMMU)
+    {
+        mapped = !((IMMU->GetMemoryAttrs(node->ln_Succ, 0) | IMMU->GetMemoryAttrs(node->ln_Pred, 0))
+                   & MEMATTRF_NOT_MAPPED);
+        base->IExec->DropInterface((struct Interface *)IMMU);
+    }
+    return mapped;
+}
+
+static void UnlinkCrashed(struct WarpBase *base, struct Task *process)
+{
+    struct Node *node = &process->tc_Node;
+
+    if ((process->tc_State != TS_CRASHED) || !NeighboursMapped(base, node))
+    {
+        return;
+    }
+
+    base->IExec->Disable();
+    struct Node *next = node->ln_Succ;
+    struct Node *previous = node->ln_Pred;
+    if ((process->tc_State == TS_CRASHED) && (next->ln_Pred == node) && (previous->ln_Succ == node))
+    {
+        previous->ln_Succ = next;
+        next->ln_Pred = previous;
+        node->ln_Succ = node;
+        node->ln_Pred = node;
+    }
+    base->IExec->Enable();
+}
+
 static void TaskGone(int32 result, int32 id, struct ExecBase *sysBase)
 {
     (void)result;
@@ -649,6 +685,10 @@ static void TaskGone(int32 result, int32 id, struct ExecBase *sysBase)
     }
     base->IExec->Enable();
 
+    if (process)
+    {
+        UnlinkCrashed(base, process);
+    }
     if (!process || (base->TaskSem.ss_Owner == process) || (base->MemSem.ss_Owner == process))
     {
         return;
@@ -674,7 +714,10 @@ static void DeleteProcess(struct WarpBase *base, struct WarpTask *task, struct T
 
     IExec->ObtainSemaphore(&base->MemSem);
     WarpRestoreStack(base, process, NULL);
+    IExec->Forbid();
+    UnlinkCrashed(base, process);
     IExec->DeleteTask(process);
+    IExec->Permit();
     WarpFreeStacks(base, process, NULL);
     EndTaskMemory(base, task, process);
     IExec->ReleaseSemaphore(&base->MemSem);
