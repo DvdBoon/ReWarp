@@ -106,6 +106,11 @@ because names are not unique.
 
 ## Test programs (`tests`)
 
+The test programs are stripped with `ppc-amigaos-strip`, not with the linker option
+`-Wl,-s`. The linker option also removes the symbol `_start`. elf.library looks up that
+symbol by name to find where a program begins, and without it the program ends at once
+without any output. The library itself is not started that way, so `-Wl,-s` is safe there.
+
 Both are native OS4 programs. They call ReWarp the way a WarpOS program does, through the jump table below the library base.
 
 - `ctest` checks the functions that are written in C.

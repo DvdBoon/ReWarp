@@ -1,9 +1,11 @@
 CC	= ppc-amigaos-gcc
+STRIP	= ppc-amigaos-strip
 CFLAGS	= -mcrt=newlib -O2 -Wall -Wextra
 
 all: ctest tasktest
 
 %: %.c
-	$(CC) $(CFLAGS) -Wl,-s -o $@ $<
+	$(CC) $(CFLAGS) -o $@ $<
+	$(STRIP) $@
 
 .PHONY: all
