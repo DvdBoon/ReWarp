@@ -60,7 +60,7 @@ LONG WarpTrySemaphore(struct WarpBase *base, struct SignalSemaphore *sem, ULONG 
         }
 
         ULONG interval = (timeout < TRY_INTERVAL) ? timeout : TRY_INTERVAL;
-        WaitTime(base, 0, interval);
+        WarpWaitTime(base, 0, interval);
         timeout -= interval;
     }
     return ATTEMPT_SUCCESS;

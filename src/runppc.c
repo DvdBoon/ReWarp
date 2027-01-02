@@ -1,0 +1,152 @@
+#include <exec/memory.h>
+
+#include "runppc.h"
+
+static struct AsyncCall *FindCall(struct WarpBase *base)
+{
+    struct ExecIFace *IExec = base->IExec;
+    struct AsyncCall *call, *next, *found = NULL;
+
+    if (!base->AsyncList.mlh_Head->mln_Succ)
+    {
+        return NULL;
+    }
+
+    struct Task *self = IExec->FindTask(NULL);
+
+    IExec->Disable();
+    for (call = (struct AsyncCall *)base->AsyncList.mlh_Head;
+         (next = (struct AsyncCall *)call->Node.mln_Succ); call = next)
+    {
+        if (call->Caller == self)
+        {
+            found = call;
+            break;
+        }
+    }
+    IExec->Enable();
+
+    return found;
+}
+
+static void RemoveCall(struct WarpBase *base, struct AsyncCall *call)
+{
+    struct ExecIFace *IExec = base->IExec;
+
+    IExec->Disable();
+    IExec->Remove((struct Node *)&call->Node);
+    IExec->Enable();
+
+    IExec->FreeSignal(call->Signal);
+    IExec->FreeVec(call->StackCopy);
+    IExec->FreeVec(call);
+}
+
+static LONG StartCall(struct WarpBase *base, const struct PPCArgs *args)
+{
+    struct ExecIFace *IExec = base->IExec;
+    struct Task *self = IExec->FindTask(NULL);
+    struct PPCArgs copy;
+
+    if (self->tc_Node.ln_Type != NT_PROCESS)
+    {
+        return PPERR_MISCERR;
+    }
+
+    struct AsyncCall *call = IExec->AllocVec(sizeof(struct AsyncCall), MEMF_SHARED | MEMF_CLEAR);
+    if (!call)
+    {
+        return PPERR_MISCERR;
+    }
+
+    IExec->CopyMem(args, &copy, sizeof(copy));
+    copy.Flags &= ~PPF_ASYNC;
+
+    call->Caller = self;
+    call->Signal = IExec->AllocSignal(-1);
+
+    BOOL ready = (call->Signal != -1);
+    if (ready && args->Stack && args->StackSize)
+    {
+        call->StackCopy = IExec->AllocVec(args->StackSize + 3, MEMF_SHARED | MEMF_CLEAR);
+        if (call->StackCopy)
+        {
+            IExec->CopyMem(args->Stack, call->StackCopy, args->StackSize);
+        }
+        else
+        {
+            ready = FALSE;
+        }
+        copy.Stack = call->StackCopy;
+    }
+
+    IExec->Disable();
+    IExec->AddTail((struct List *)&base->AsyncList, (struct Node *)&call->Node);
+    IExec->Enable();
+
+    if (!ready || !WarpStartAsync(base, call, &copy))
+    {
+        RemoveCall(base, call);
+        return PPERR_MISCERR;
+    }
+    return PPERR_SUCCESS;
+}
+
+void WarpAsyncDone(struct WarpBase *base, struct AsyncCall *call, const struct PPCArgs *result)
+{
+    struct ExecIFace *IExec = base->IExec;
+
+    IExec->CopyMem(result, &call->Result, sizeof(call->Result));
+
+    IExec->Disable();
+    call->Done = TRUE;
+    IExec->Signal(call->Caller, 1UL << call->Signal);
+    IExec->Enable();
+}
+
+LONG WarpRunPPC68K(const struct Regs68K *regs)
+{
+    struct WarpBase *base = regs->A6;
+    struct PPCArgs *args = (struct PPCArgs *)regs->A0;
+
+    if (args->Flags & PPF_THROW)
+    {
+        return PPERR_MISCERR;
+    }
+    if (FindCall(base))
+    {
+        return PPERR_ASYNCERR;
+    }
+    if (args->Flags & PPF_ASYNC)
+    {
+        return StartCall(base, args);
+    }
+
+    WarpRunCode(base, args);
+    return PPERR_SUCCESS;
+}
+
+LONG WarpWaitForPPC68K(const struct Regs68K *regs)
+{
+    struct WarpBase *base = regs->A6;
+    struct PPCArgs *args = (struct PPCArgs *)regs->A0;
+    struct ExecIFace *IExec = base->IExec;
+    struct AsyncCall *call = FindCall(base);
+
+    if (!call)
+    {
+        return PPERR_WAITERR;
+    }
+    while (!call->Done)
+    {
+        IExec->Wait(1UL << call->Signal);
+    }
+
+    args->Code = call->Result.Code;
+    args->Offset = call->Result.Offset;
+    IExec->CopyMem(call->Result.Regs, args->Regs, sizeof(args->Regs));
+    IExec->CopyMem(call->Result.FRegs, args->FRegs, sizeof(args->FRegs));
+    RemoveCall(base, call);
+
+    return PPERR_SUCCESS;
+}

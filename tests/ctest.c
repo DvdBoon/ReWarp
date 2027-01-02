@@ -57,6 +57,15 @@
 #define VacatePPC(s, m)                 CALL2(void, -804, s, m)
 #define AddUniqueSemaphorePPC(s)        CALL1(LONG, -858, s)
 
+#define FindTaskPPC(n)          CALL1(APTR, -348, n)
+#define AllocSignalPPC(n)       CALL1(LONG, -468, n)
+#define FreeSignalPPC(n)        CALL1(void, -474, n)
+#define SetSignalPPC(s, m)      CALL2(ULONG, -480, s, m)
+#define SignalPPC(t, s)         CALL2(void, -486, t, s)
+#define WaitPPC(s)              CALL1(ULONG, -492, s)
+#define Signal68K(t, s)         CALL2(void, -504, t, s)
+#define WaitTime(s, t)          CALL2(ULONG, -552, s, t)
+
 #define CreateMsgPortPPC()      CALL1(struct MsgPort *, -600, 0)
 #define DeleteMsgPortPPC(p)     CALL1(void, -606, p)
 #define AddPortPPC(p)           CALL1(void, -612, p)
@@ -365,6 +374,51 @@ static void TestMessages(void)
     DeleteMsgPortPPC(NULL);
 }
 
+static LONG TicksSince(const struct DateStamp *start)
+{
+    struct DateStamp now;
+
+    IDOS->DateStamp(&now);
+    return ((now.ds_Days - start->ds_Days) * 1440 + now.ds_Minute - start->ds_Minute) * 3000
+           + now.ds_Tick - start->ds_Tick;
+}
+
+static void TestSignals(void)
+{
+    struct DateStamp start;
+    APTR self = FindTaskPPC(NULL);
+    LONG bit = AllocSignalPPC(-1);
+
+    Check("AllocSignal", (bit >= 16) && (bit < 32));
+    if (bit < 0)
+    {
+        return;
+    }
+
+    ULONG mask = 1UL << bit;
+
+    SetSignalPPC(0, mask);
+    SignalPPC(mainTask, mask);
+    Check("Signal 68K", (SetSignalPPC(0, mask) & mask) != 0);
+    SignalPPC(self, mask);
+    Check("Signal PPC", (SetSignalPPC(0, 0) & mask) != 0);
+    Check("Wait", WaitPPC(mask) == mask);
+    Check("SetSignal", !(SetSignalPPC(0, 0) & mask));
+    Signal68K(self, mask);
+    Check("Signal68K", WaitTime(mask, 1000000) == mask);
+    Check("WaitTime 0", WaitTime(mask, 0) == 0);
+
+    IDOS->DateStamp(&start);
+    ULONG received = WaitTime(mask, 1200000);
+    LONG ticks = TicksSince(&start);
+    printf("             wait of 60 ticks took %ld\n", ticks);
+    Check("WaitTime", !received && (ticks >= 58) && (ticks <= 75));
+
+    FreeSignalPPC(bit);
+    Check("FreeSignal", AllocSignalPPC(bit) == bit);
+    FreeSignalPPC(bit);
+}
+
 int main(void)
 {
     WarpBase = IExec->OpenLibrary("powerpc.library", 18);
@@ -376,9 +430,9 @@ int main(void)
     }
 
     printf("powerpc.library %u.%u\n", WarpBase->lib_Version, WarpBase->lib_Revision);
-    if ((WarpBase->lib_Version != 18) || (WarpBase->lib_Revision < 4))
+    if ((WarpBase->lib_Version != 18) || (WarpBase->lib_Revision < 5))
     {
-        printf("This is older than version 18.4. Is the old library still in memory?\n");
+        printf("This is older than version 18.5. Is the old library still in memory?\n");
         IExec->CloseLibrary(WarpBase);
         return 20;
     }
@@ -388,6 +442,7 @@ int main(void)
     TestMemory();
     TestSemaphores();
     TestMessages();
+    TestSignals();
 
     IExec->CloseLibrary(WarpBase);
 

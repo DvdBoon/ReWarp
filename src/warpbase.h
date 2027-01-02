@@ -29,7 +29,7 @@ struct WarpBase
     struct UtilityIFace    *IUtility;
     struct Task            *CachedTask;
     ULONG                   MachineFlag;
-    ULONG                   Private1;
+    ULONG                   LastTaskId;
     ULONG                   Private2;
     struct TimeVal          StartTimeVal;
     ULONG                   SegmentRegs[8];
@@ -47,6 +47,7 @@ struct WarpBase
     struct DOSIFace        *IDOS;
     struct MinList          PseudoTaskList;
     struct SignalSemaphore  TaskSem;
+    struct MinList          AsyncList;
 };
 
 #pragma pack()
@@ -61,6 +62,7 @@ WARP_OFFSET(ITimer,           48);
 WARP_OFFSET(IUtility,         52);
 WARP_OFFSET(CachedTask,       56);
 WARP_OFFSET(MachineFlag,      60);
+WARP_OFFSET(LastTaskId,       64);
 WARP_OFFSET(StartTimeVal,     72);
 WARP_OFFSET(SegmentRegs,      80);
 WARP_OFFSET(PortSem,         112);
@@ -74,7 +76,8 @@ WARP_OFFSET(IExec,           288);
 WARP_OFFSET(IDOS,            292);
 WARP_OFFSET(PseudoTaskList,  296);
 WARP_OFFSET(TaskSem,         308);
-_Static_assert(sizeof(struct WarpBase) == 354, "WarpBase size");
+WARP_OFFSET(AsyncList,       354);
+_Static_assert(sizeof(struct WarpBase) == 366, "WarpBase size");
 
 struct Regs68K
 {
@@ -87,9 +90,12 @@ struct Regs68K
 _Static_assert(offsetof(struct Regs68K, A0) == 32, "Regs68K.A0");
 _Static_assert(offsetof(struct Regs68K, A6) == 56, "Regs68K.A6");
 
-ULONG WaitTime(struct WarpBase *base, ULONG signals, ULONG microseconds);
+ULONG WarpWaitTime(struct WarpBase *base, ULONG signals, ULONG microseconds);
 
 APTR WarpAllocAligned(struct WarpBase *base, ULONG size, ULONG flags, ULONG alignment);
 void WarpFreeTaskMemory(struct WarpBase *base, struct Task *task);
+void WarpGiveTaskMemory(struct WarpBase *base, const struct Task *from, struct Task *to);
+
+struct Task *WarpRealTask(struct Task *task);
 
 #endif

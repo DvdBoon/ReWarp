@@ -18,70 +18,95 @@ G4 when there is AltiVec, otherwise a G3. These PVR versions count as a G4:
 | 0x0090 | PA6T |
 | 0x8000 to 0x8004 | 744x/745x |
 
-## Tasks (powerlib.s, ppcdefines.i)
+## Tasks (tasks.c, powerlib.s)
 
-### Pseudo tasks
+### The task structure
 
-A pseudo task is the TaskPPC structure that a WarpOS program sees. They are kept
-in `libwarp_TaskList`, which is only read or changed between `Disable()` and
-`Enable()`.
+`struct WarpTask` is the TaskPPC structure that a WarpOS program sees. The `TASK_OFFSET`
+lines stop the build when a field moves. Behind it are fields that only ReWarp uses:
 
-The private part is in the TASKPTR_SIZE bytes behind the pseudo task:
+| Field | Contents |
+|---|---|
+| Process | The OS4 process. 0 while `CreateTaskPPC` is still busy |
+| StackFrame | r1 of `NewProc`, used when a task deletes itself |
+| Args | What `NewProc` needs. 0 when `FindTaskPPC` made the structure |
+| Link | The TaskPtr node that `LockTaskList` shows |
 
-| Field | Offset | Contents |
-|---|---|---|
-| PSEUDO_PROCESS | 248 | The OS4 process. 0 while `CreateTaskPPC` is still busy |
-| PSEUDO_STACK | 252 | r1 of `NewProc`, used when a task deletes itself |
-| PSEUDO_PARAMS | 256 | Memory given to `NewProc`. Only set by `CreateTaskPPC`, otherwise 0 |
+`Target` is where WarpOS has tp_TaskPtr. It is the OS4 task that gets the signals and the
+priority. It differs from `Process` only for `wo2097_mixer` (WipeOut), where it is the
+task that called `CreateTaskPPC`.
 
-`NEWPROC_PSEUDO` (148) is the pseudo task's address, behind the PP struct that is
-given to `NewProc`.
+### The two lists
 
-### Helper routines
+`TaskList` holds the structures, `PseudoTaskList` holds their TaskPtr nodes. Both change
+together, with `TaskSem` held and under `Disable()`. `LockTaskList` holds only `TaskSem`, so
+multitasking continues while a program reads the list, and no task can come or go.
 
-| Routine | Input | What it does |
-|---|---|---|
-| `.FindPseudo` | r4 = pseudo task, or r4 = 0 and r5 = process | Returns the pseudo task in r3, or 0 when it is not in the list. Call it between `Disable()` and `Enable()` |
-| `.FillPseudo` | r4 = pseudo task, r5 = OS4 task | Copies the task data to the pseudo task |
-| `.SweepPseudo` | r4 = process | Frees what `FindTaskPPC` made for this process |
-| `.FreePseudoTask` | r4 = pseudo task, already removed from the list | Frees it and sends the notify message to its reply port |
+`LockLists` never queues for `TaskSem`. A process that is deleted while it waits in the
+queue of a semaphore would leave the semaphore broken. Nothing is freed under `Disable()`.
 
 ### CreateTaskPPC
 
-- r17 is the notify message, r25 the pseudo task and r22 the PP struct.
-- All memory is allocated before the process is started, and the pseudo task is
-  in the list before the process can run.
-- At `.CorrectCreate` the process can already have ended. The pseudo task is
-  only touched when it is still in the list. The caller gets its address either
-  way, as with WarpOS.
+- All memory is allocated before the process starts, and the task is in the lists before
+  the process can run.
+- The process may have ended before `CreateNewProc` returns. The structure is then no longer
+  touched. The caller gets its address either way, as with WarpOS.
 - 64KB is the minimum and the default stack size.
+- A NICE value above 0 lowers the OS4 priority by one. Other values do not change it.
+  `SetNiceValue` works the same way. TASKATTR_MOTHERPRI takes priority and NICE value from
+  the calling task.
+- TASKATTR_EXITCODE is called after the code of the task returns, with its r3 and r2.
+  A task that calls `DeleteTaskPPC` skips it.
 
-### NewProc
+### End of a task
 
-- When PSEUDO_PROCESS is already set at the start, `CreateTaskPPC` was first and
-  the pseudo task is already filled in.
-- At `.EndProc` r29 is the pseudo task. When it is no longer in the list,
-  `DeleteTaskPPC` is about to remove this process, so the process waits.
-
-### DeleteTaskPPC
-
-- Address 0 means the calling task.
-- A task that is not in the list has already ended and is left alone.
-- PSEUDO_PROCESS is 0 when `CreateTaskPPC` is still busy with the task.
-- PSEUDO_PARAMS is 0 when the task was not made by `CreateTaskPPC`.
-- `.DeleteSelf` goes back to the end of `NewProc`. The 32 that is subtracted
-  from r13 is 16 bytes for the prolog and 16 for the 4 registers `NewProc` saves.
+- `NewProc` saves r14 to r31, because a task that deletes itself (`WarpLeaveTask`) jumps
+  back into it without returning through the code of the task.
+- A task that is no longer listed when it ends is about to be removed by `DeleteTaskPPC`, so
+  it waits for that.
+- The memory from `AllocVecPPC` is freed before the notify message is sent.
+- For another task, `DeleteTaskPPC` holds `MemSem` around `DeleteTask`. That task can then not
+  hold `MemSem` itself, and a new process at the same address keeps its memory. A task that
+  is deleted while it waits for `MemSem` still stays in the queue.
+- A task that is not listed has already ended and is left alone.
 
 ### FindTaskPPC
 
-With a NULL name it looks for the calling task itself and not for its name,
-because names are not unique.
+- With a NULL name it looks for the calling task itself and not for its name, because names
+  are not unique. It makes a structure for a program that was not started by
+  `CreateTaskPPC`. These are freed when the library is closed for the last time.
+
+## RunPPC and WaitForPPC (runppc.c, powerlib.s)
+
+- A normal call runs in the process of the caller, through `WarpRunCode`.
+- `WarpRunCode` gives the PowerPC code a stack frame of its own, aligned to 32 bytes. The
+  stack arguments are copied to offset 24 in it, as WarpOS does, and rounded up to 4 bytes.
+  PowerPC code built for the PowerOpen ABI finds its ninth argument at offset 56, so the
+  area starts with room for the eight arguments that are in registers.
+- An asynchronous call (PPF_ASYNC) runs in a new process with at least 512KB of stack, at the
+  priority of the caller. The PP structure and the stack arguments are copied first, so the
+  caller may reuse them. WarpOS warns against stack arguments with PPF_ASYNC; here they work.
+- `struct AsyncCall` exists from `RunPPC` until `WaitForPPC`. While it exists, every other
+  `RunPPC` of the same caller returns PPERR_ASYNCERR. `WaitForPPC` without one returns
+  PPERR_WAITERR.
+- Memory that the asynchronous code allocates with `AllocVecPPC` goes to the caller when the
+  code ends, because in WarpOS both are the same PowerPC task.
+- Difference with WarpOS: the asynchronous code has its own task. `FindTaskPPC(NULL)` gives
+  another task there than in normal calls, signals are not shared with the caller, and a
+  message port made in a normal call cannot be waited for in asynchronous code.
+- A program must call `WaitForPPC` before it ends. WarpOS asks for this too.
+- PPF_THROW is refused with error 3, because ReWarp has no exception handlers.
+
+## Signals (signals.c)
+
+- `SignalPPC` and `Signal68K` accept both a TaskPPC and an OS4 or 68k task.
+- `WaitTime` with a time of 0 returns at once with the signals that are already set. It does
+  the same when there is no memory for the timer request.
 
 ## Other functions (powerlib.s)
 
 - `SPrintF` and `SPrintF68K`: the text is printed through `StringFormat`, because
   the text itself may contain a %.
-- `WaitTime`: tv_micro must be below 1000000.
 - `RawDoFmtPPC`: PutChProc returns the new PutChData, which is passed on to the
   next call.
 
@@ -102,7 +127,7 @@ because names are not unique.
 - Memory comes from `AllocVecTagList` as `MEMF_SHARED`, because WarpOS programs share it between tasks. `MEMF_CHIP` is ignored, as in WarpOS.
 - `struct TaskMemory` is the 32 bytes in front of an `AllocVecPPC` block. It holds the owner and the address to give to `FreeVec`.
 - `AllocVec32` has no header, so `FreeVec32` is a plain `FreeVec`.
-- `WarpFreeTaskMemory` frees everything that one process allocated with `AllocVecPPC`. `FreeAllMem` uses it for the calling task. It is not yet called when a task ends.
+- `WarpFreeTaskMemory` frees everything that one process allocated with `AllocVecPPC`. `FreeAllMem` uses it for the calling task, and `tasks.c` when a task ends.
 - `AllocPooledPPC` returns 0 without a pool or a size, as WarpOS does. Pool memory has the alignment of OS4's `AllocPooled`, not WarpOS's 32 bytes.
 
 ### Semaphores (`semaphores.c`)
@@ -142,8 +167,8 @@ Both are native OS4 programs. They call ReWarp the way a WarpOS program does, th
 `warptest` is a real WarpOS program: a 68k Amiga executable with PowerPC code in it. It opens
 `powerpc.library` from the 68k side and calls the five functions that only the 68k side has
 (`AllocVec32`, `FreeVec32`, `AllocXMsg`, `FreeXMsg`, `PutXMsg`). It runs PowerPC code through
-`RunPPC`, and that code calls the library and calls back with `Run68K`. It needs version 18.4:
-older versions fail the checks for alignment and message type details.
+`RunPPC`, and that code calls the library and calls back with `Run68K`. It needs version 18.6:
+older versions fail the checks for stack arguments and asynchronous calls.
 
 - `warptest.c` is the 68k part, `ppcpart.c` the PowerPC part. They are built with vbcc for
   m68k-amigaos and for PowerPC (`-poweropen`), and linked with vlink (`-bamigaehf`).

@@ -10,7 +10,7 @@ LDOPTS	= -nostdlib -Wl,-e,_start -Wl,-s
 LHA	= lha
 
 DISTRIBUTION = ReWarp.lha
-OBJS	= powerlib.o lists.o tags.o timeval.o semaphores.o memory.o messages.o
+OBJS	= powerlib.o lists.o tags.o timeval.o semaphores.o memory.o messages.o signals.o tasks.o runppc.o
 POWERPC_LIB = powerpc.library
 
 $(POWERPC_LIB): $(OBJS)
@@ -19,7 +19,7 @@ $(POWERPC_LIB): $(OBJS)
 powerlib.o: powerlib.s ppcdefines.i emulation.i ppcmacros-std.i interfaces.i
 	$(AS) $(ASOPTS) -o $@ powerlib.s
 
-%.o: %.c warpbase.h
+%.o: %.c warpbase.h runppc.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 clean:

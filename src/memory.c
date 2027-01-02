@@ -111,6 +111,24 @@ void WarpFreeTaskMemory(struct WarpBase *base, struct Task *task)
     IExec->ReleaseSemaphore(&base->MemSem);
 }
 
+void WarpGiveTaskMemory(struct WarpBase *base, const struct Task *from, struct Task *to)
+{
+    struct ExecIFace *IExec = base->IExec;
+    struct MinNode *node;
+
+    IExec->ObtainSemaphore(&base->MemSem);
+    for (node = base->MemList.mlh_Head; node->mln_Succ; node = node->mln_Succ)
+    {
+        struct TaskMemory *memory = (struct TaskMemory *)node;
+
+        if (memory->Owner == from)
+        {
+            memory->Owner = to;
+        }
+    }
+    IExec->ReleaseSemaphore(&base->MemSem);
+}
+
 void WarpFreeAllMem(struct WarpBase *base)
 {
     WarpFreeTaskMemory(base, base->IExec->FindTask(NULL));

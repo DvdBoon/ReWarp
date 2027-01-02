@@ -62,7 +62,7 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		stb	r11,LN_PRI(r3)
 		stb	r0,libwarp_CacheFlag(r3)
 		lwz	r4,Data_LibBase(r5)
-		li	r0,4
+		li	r0,6
 		stw	r9,lib_IdString(r3)
 		sth	r0,lib_Revision(r3)
 		stw	r5,libwarp_IExec(r3)
@@ -89,6 +89,9 @@ INITFUNC:	#r3 = base, r4 = seglist, r5 = exec interface
 		CALLOS	r29,NewMinList
 		
 		la	r4,libwarp_PseudoTaskList(r31)
+		CALLOS	r29,NewMinList
+		
+		la	r4,libwarp_AsyncList(r31)
 		CALLOS	r29,NewMinList
 		
 		li	r4,ASOT_PORT
@@ -656,6 +659,9 @@ IClose:
 		li	r3,0
 		bne	.GoExitClose
 		
+		mr	r3,r31
+		bl	WarpLastClose
+		
 		lwz	r4,libwarp_MachineFlag(r31)
 		mr.	r4,r4
 		li	r28,0
@@ -717,198 +723,12 @@ Reserved68K:
 #
 #********************************************************************************************
 RunPPC68K:
-		prolog
-		
-		stwu	r2,-4(r13)
-		stwu	r16,-4(r13)
-		stwu	r17,-4(r13)
-		stwu	r11,-4(r13)
-		stwu	r12,-4(r13)
-		stwu	r14,-4(r13)
-		stwu	r15,-4(r13)
-		stwu	r18,-4(r13)
-		stwu	r19,-4(r13)
-		stwu	r20,-4(r13)
-		stwu	r21,-4(r13)
-		stwu	r22,-4(r13)
-		stwu	r23,-4(r13)
-		stwu	r24,-4(r13)
-		stwu	r25,-4(r13)
-		stwu	r26,-4(r13)
-		stwu	r27,-4(r13)
-		stwu	r28,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r31,-4(r13)
-		
-		lwz	r16,REG68K_A0(r3)
-		lwz	r3,REG68K_A6(r3)
-	
-.SNewProc:	lwz	r31,libwarp_IExec(r3)
-		mr	r26,r3
-		
-		lwz	r17,PP_FLAGS(r16)
-		andi.	r0,r17,PPF_ASYNC|PPF_THROW
-		bne	.NotStandard
-		
-		lis     r4,TRAPNUM_ALIGNMENT
-		ldaddr	r5,ExceptionHandler
-		lis     r6,TRAPNUM_ALIGNMENT
-		CALLOS	r31,SetTaskTrap
-
-		lwz	r4,libwarp_MachineFlag(r26)
-		mr.	r4,r4
-		beq	.NoTrapSet
-		
-		lis     r4,TRAPNUM_INST_SEGMENT_VIOLATION
-		ldaddr	r5,ExceptionHandler
-		lis     r6,TRAPNUM_INST_SEGMENT_VIOLATION
-		CALLOS	r31,SetTaskTrap	
-				
-.NoTrapSet:	lwz	r27,libwarp_CachedTask(r26)
-		li	r4,0
-		CALLOS	r31,FindTask
-		cmpw	r3,r27
-		stw	r3,libwarp_CachedTask(r26)
-		
-		stwu	r26,-4(r13)
-		stwu	r31,-4(r13)
-		stwu	r16,-4(r13)
-		beq	.NoFlushNeeded
-		
-		li	r4,0
-		li	r5,-1
-		li	r6,CACRF_ClearI
-		
-		CALLOS	r31,CacheClearE
-		
-.NoFlushNeeded:	lwz	r3,PP_REGS+0*4(r16)
-		lwz	r4,PP_REGS+1*4(r16)
-		lwz	r22,PP_REGS+2*4(r16)
-		lwz	r23,PP_REGS+3*4(r16)
-		lwz	r24,PP_REGS+4*4(r16)
-		lwz	r25,PP_REGS+5*4(r16)
-		lwz	r26,PP_REGS+6*4(r16)
-		lwz	r27,PP_REGS+7*4(r16)
-		lwz	r5,PP_REGS+8*4(r16)
-		lwz	r6,PP_REGS+9*4(r16)
-		lwz	r28,PP_REGS+10*4(r16)
-		lwz	r29,PP_REGS+11*4(r16)
-		lwz	r2,PP_REGS+12*4(r16)
-		lwz	r30,PP_REGS+13*4(r16)
-		lwz	r31,PP_REGS+14*4(r16)
-		
-		andi.	r0,r17,PPF_LINEAR
-		beq	.NotLinear
-		
-		mr	r5,r22
-		mr	r6,r23
-		mr	r7,r24
-		mr	r8,r25
-		mr	r9,r26
-		mr	r10,r27
-		
-.NotLinear:	lfd	f1,PP_FREGS+0*8(r16)			#Perform FPU test here
-		lfd	f2,PP_FREGS+1*8(r16)
-		lfd	f3,PP_FREGS+2*8(r16)
-		lfd	f4,PP_FREGS+3*8(r16)
-		lfd	f5,PP_FREGS+4*8(r16)
-		lfd	f6,PP_FREGS+5*8(r16)
-		lfd	f7,PP_FREGS+6*8(r16)
-		lfd	f8,PP_FREGS+7*8(r16)
-		
-		lwz	r17,PP_CODE(r16)
-		lwz	r18,PP_OFFSET(r16)
-		mr.	r18,r18
-		beq	.JustCode
-		
-		add	r17,r17,r18
-		lwz	r17,2(r17)				#Get jump		
-		
-.JustCode:	mtlr	r17
-		stw	r2,20(r1)
-		lwz	r17,0(r17)				#Force TBL load
-		stw	r13,100(r1)
-		
-		blrl
-
-		lwz	r13,100(r1)
-		lwz	r16,0(r13)
-		lwz	r17,PP_FLAGS(r16)
-		andi.	r0,r17,PPF_LINEAR
-		beq	.NotLinear2
-
-		mr	r22,r5
-		mr	r23,r6
-		mr	r24,r7
-		mr	r25,r8
-		mr	r26,r9
-		mr	r27,r10
-		
-.NotLinear2:	stw	r3,PP_REGS+0*4(r16)
-		stw	r4,PP_REGS+1*4(r16)
-		stw	r22,PP_REGS+2*4(r16)
-		stw	r23,PP_REGS+3*4(r16)
-		stw	r24,PP_REGS+4*4(r16)
-		stw	r25,PP_REGS+5*4(r16)
-		stw	r26,PP_REGS+6*4(r16)
-		stw	r27,PP_REGS+7*4(r16)
-		stw	r5,PP_REGS+8*4(r16)
-		stw	r6,PP_REGS+9*4(r16)
-		stw	r28,PP_REGS+10*4(r16)
-		stw	r29,PP_REGS+11*4(r16)
-		stw	r2,PP_REGS+12*4(r16)
-		stw	r30,PP_REGS+13*4(r16)
-		stw	r31,PP_REGS+14*4(r16)
-		
-		stfd	f1,PP_FREGS+0*8(r16)			#Perform FPU test here
-		stfd	f2,PP_FREGS+1*8(r16)
-		stfd	f3,PP_FREGS+2*8(r16)
-		stfd	f4,PP_FREGS+3*8(r16)
-		stfd	f5,PP_FREGS+4*8(r16)
-		stfd	f6,PP_FREGS+5*8(r16)
-		stfd	f7,PP_FREGS+6*8(r16)
-		stfd	f8,PP_FREGS+7*8(r16)
-		
-		lwz	r31,4(r13)
-		lwz	r30,8(r13)
-		addi	r13,r13,12					
-
-		li	r3,PPERR_SUCCESS
-		b	.ExitRunPPC		
-		
-.NotStandard:	li	r3,PPERR_ASYNCERR
-
-.ExitRunPPC:	lwz	r31,0(r13)
-		lwz	r30,4(r13)
-		lwz	r29,8(r13)
-		lwz	r28,12(r13)
-		lwz	r27,16(r13)
-		lwz	r26,20(r13)
-		lwz	r25,24(r13)
-		lwz	r24,28(r13)
-		lwz	r23,32(r13)
-		lwz	r22,36(r13)
-		lwz	r21,40(r13)
-		lwz	r20,44(r13)
-		lwz	r19,48(r13)
-		lwz	r18,52(r13)
-		lwz	r15,56(r13)
-		lwz	r14,60(r13)
-		lwz	r12,64(r13)
-		lwz	r11,68(r13)
-		lwz	r17,72(r13)
-		lwz	r16,76(r13)
-		lwz	r2,80(r13)
-		addi	r13,r13,84
-		
-		epilog
+		CFUNC	WarpRunPPC68K
 
 #********************************************************************************************
 
 WaitForPPC68K:
-		li	r3,PPERR_SUCCESS
-		blr
+		CFUNC	WarpWaitForPPC68K
 
 #********************************************************************************************
 
@@ -1054,9 +874,7 @@ SetCache68K68K:
 #********************************************************************************************
 
 CreatePPCTask68K:
-		lwz	r4,REG68K_A0(r3)
-		lwz	r3,REG68K_A6(r3)
-		b	CreateTaskPPC
+		CFUNC	WarpCreateTask68K
 
 #********************************************************************************************
 
@@ -1304,391 +1122,48 @@ FreeVecPPC:
 #********************************************************************************************
 
 CreateTaskPPC:
+		CFUNC	WarpCreateTask
 
-		prolog
+#********************************************************************************************
 
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		stwu	r27,-4(r13)
-		stwu	r26,-4(r13)
-		stwu	r25,-4(r13)
-		stwu	r24,-4(r13)
-		stwu	r23,-4(r13)
-		stwu	r22,-4(r13)
-		stwu	r21,-4(r13)
-		stwu	r20,-4(r13)
-		stwu	r19,-4(r13)
-		stwu	r18,-4(r13)
-		stwu	r17,-4(r13)
-		stwu	r16,-4(r13)
-
-		stw	r4,200(r1)
-		addi	r28,r1,200	
-		
-		lis	r16,1
-		li	r17,0
-		li	r21,0				#name
-		li	r22,0				#pri_flag
-		li	r23,0				#default pri
-		li	r24,0				#code
-		li	r25,0				#inherit_flag
-
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		lwz	r29,libwarp_IUtility(r30)
-		addi	r27,r1,100
-		
-		ldaddr	r19,JumpTable
-		
-.DoNextTag:	mr	r4,r28
-		CALLOS	r29,NextTagItem
-		mr.	r26,r3
-		beq	.NoMoreTags
-		
-		lwz	r20,0(r26)
-		subis	r0,r20,TASKATTR_CODE@h
-		cmplwi	r0,21
-		bgt	.DoNextTag
-		
-		rlwinm	r0,r0,2,0,29			#jumptable
-		lwzx	r18,r19,r0
-		mtctr	r18
-		bctr
-		
-.NoMoreTags:	mr.	r24,r24
-		bne	.GotCode
-		
-.ErrorCreate:	li	r3,0
-		b	.ExitCreate		
-
-.CorrectCreate:	mr	r29,r3
-		CALLOS	r31,Disable
-		
-		mr	r4,r25
-		li	r5,0
-		bl	.FindPseudo
-		mr.	r3,r3
-		beq	.AlreadyGone
-		
-		stw	r24,PSEUDO_PROCESS(r25)
-		mr	r4,r25
-		mr	r5,r29
-		bl	.FillPseudo
-		
-.AlreadyGone:	CALLOS	r31,Enable
-		mr	r3,r25
-
-.ExitCreate:	lwz	r16,0(r13)
-		lwz	r17,4(r13)
-		lwz	r18,8(r13)
-		lwz	r19,12(r13)
-		lwz	r20,16(r13)
-		lwz	r21,20(r13)
-		lwz	r22,24(r13)
-		lwz	r23,28(r13)
-		lwz	r24,32(r13)
-		lwz	r25,36(r13)
-		lwz	r26,40(r13)
-		lwz	r27,44(r13)
-		lwz	r28,48(r13)
-		lwz	r29,52(r13)
-		lwz	r30,56(r13)
-		lwz	r31,60(r13)
-		addi	r13,r13,64
-		
-		epilog
-
-#******************************************************	
-	
-.GotCode:	mr.	r21,r21				#NAME
-		beq	.ErrorCreate
-		
-		loadreg	r5,MEMF_SHARED|MEMF_CLEAR
-		li	r4,TASKPPC_SIZE+TASKPTR_SIZE
-		CALLOS	r31,AllocVec
-		mr.	r25,r3
-		beq	.ErrorCreate
-
-		li	r4,256		
-		loadreg	r5,MEMF_SHARED|MEMF_CLEAR	
-		CALLOS	r31,AllocVec
-		mr.	r22,r3
-		beq	.FreePseudo
-		
-		stw	r25,NEWPROC_PSEUDO(r22)
-		stw	r22,PSEUDO_PARAMS(r25)
-		stw	r21,LN_NAME(r25)
-		stw	r17,TASKPPC_MESSAGERIP(r25)
-		li	r0,NT_PPCTASK
-		stb	r0,LN_TYPE(r25)
-		
-		CALLOS	r31,Disable
-		la	r4,libwarp_TaskList(r30)
-		mr	r5,r25
-		CALLOS	r31,AddTail
-		lhz	r29,lib_OpenCnt(r30)
-		addi	r29,r29,1
-		sth	r29,lib_OpenCnt(r30)
-		CALLOS	r31,Enable
-		
-		mr	r3,r22
-		stw	r24,PP_CODE(r3)
-		li	r0,PPF_LINEAR
-		stw	r0,PP_FLAGS(r3)
-		mfctr	r12
-		li	r9,8
-		mtctr	r9
-		la	r10,PP_REGS-4(r3)
-		mr	r11,r27
-		
-.CpRegs:	lwzu	r0,4(r11)
-		stwu	r0,4(r10)
-		bdnz	.CpRegs
-		
-		mtctr	r12
-		lwz	r0,0(r27)
-		stw	r0,PP_REGS+12*4(r3)
-				
-		loadreg	r6,NP_ENTRY
-		loadreg	r7,NP_NAME
-		loadreg	r8,NP_STACKSIZE
-		loadreg	r9,NP_PRIORITY
-		loadreg	r10,NP_ENTRYDATA
-		loadreg	r11,NP_CHILD
-		ldaddr	r12,NewProc
-		
-		stw	r6,8(r1)
-		stw	r7,16(r1)
-		stw	r8,24(r1)
-		stw	r9,32(r1)
-		li	r6,TRUE
-		stw	r10,40(r1)
-		stw	r11,48(r1)
-		stw	r6,52(r1)
-		li	r0,TAG_DONE
-		stw	r12,12(r1)
-		stw	r21,20(r1)
-		stw	r16,28(r1)
-		stw	r23,36(r1)
-		stw	r3,44(r1)
-		stw	r0,56(r1)
-				
-		lwz	r20,libwarp_IDOS(r30)
-		CALLOS	r20,CreateNewProcTags
-		mr.	r24,r3
-		beq	.NoProcess
-
-		ldaddr	r9,WipeOut
-		mr	r11,r21
-.NextChar:	lbz	r10,0(r11)
-		addi	r11,11,1
-		lbz	r0,0(r9)
-		addi	r9,r9,1
-		cmpw	r10,r0
-		bne	.CorrectCreate
-		cmpwi	r10,0
-		bne	.NextChar				
-				
-		li	r4,0
-		CALLOS	r31,FindTask			#wipeout patch
-				
-		b	.CorrectCreate	
-		
-.NoProcess:	CALLOS	r31,Disable
-		mr	r4,r25
-		CALLOS	r31,Remove
-		lhz	r29,lib_OpenCnt(r30)
-		subi	r29,r29,1
-		sth	r29,lib_OpenCnt(r30)
-		CALLOS	r31,Enable
-		mr	r4,r22
-		CALLOS	r31,FreeVec
-		
-.FreePseudo:	mr	r4,r25
-		CALLOS	r31,FreeVec
-		b	.ErrorCreate
-
-.FindPseudo:
-		lwz	r3,libwarp_TaskList(r30)
-.NextPseudo:	lwz	r6,LN_SUCC(r3)
-		mr.	r6,r6
-		beq	.NoPseudo
-		mr.	r4,r4
-		beq	.TestProcess
-		cmpw	r3,r4
-		beqlr
-		b	.SkipPseudo
-		
-.TestProcess:	lwz	r0,PSEUDO_PROCESS(r3)
-		cmpw	r0,r5
-		beqlr
-.SkipPseudo:	mr	r3,r6
-		b	.NextPseudo
-		
-.NoPseudo:	li	r3,0
-		blr
-
-.FillPseudo:
-		lwz	r0,LN_NAME(r5)
-		stw	r0,LN_NAME(r4)
-		la	r0,pr_MsgPort(r5)
-		stw	r0,TASKPPC_MSGPORT(r4)
-		li	r0,NT_PPCTASK
-		stb	r0,LN_TYPE(r4)
-		stw	r5,TASKPPC_TASKPTR(r4)
-		li	r0,(TC_SIZE/4)-3
-		mtctr	r0
-		la	r6,8(r5)
-		la	r7,8(r4)
-.CopyTask:	lwzu	r0,4(r6)
-		stwu	r0,4(r7)
-		bdnz	.CopyTask
-		blr
-
-.SweepPseudo:
-		prolog
-		
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		
-		mr	r29,r4
-		
-.NextSweep:	CALLOS	r31,Disable
-		
-		lwz	r28,libwarp_TaskList(r30)
-.TestSweep:	lwz	r6,LN_SUCC(r28)
-		mr.	r6,r6
-		beq	.EndSweep
-		lwz	r0,PSEUDO_PROCESS(r28)
-		cmpw	r0,r29
-		bne	.SkipSweep
-		lwz	r0,PSEUDO_PARAMS(r28)
-		cmpwi	r0,0
-		beq	.DoSweep
-.SkipSweep:	mr	r28,r6
-		b	.TestSweep
-		
-.DoSweep:	mr	r4,r28
-		CALLOS	r31,Remove
-		CALLOS	r31,Enable
-		mr	r4,r28
-		CALLOS	r31,FreeVec
-		b	.NextSweep
-		
-.EndSweep:	CALLOS	r31,Enable
-		
-		lwz	r28,0(r13)
-		lwz	r29,4(r13)
-		addi	r13,r13,8
-		
-		epilog
-
-.FreePseudoTask:
-		prolog
-		
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		
-		mr	r29,r4
-		lwz	r28,TASKPPC_MESSAGERIP(r29)
-		
-		lwz	r4,PSEUDO_PARAMS(r29)
-		CALLOS	r31,FreeVec
-		mr	r4,r29
-		CALLOS	r31,FreeVec
-		
-		mr.	r28,r28
-		beq	.NoNotify
-		lwz	r4,MN_REPLYPORT(r28)
-		mr.	r4,r4
-		beq	.NoNotify
-		mr	r5,r28
-		CALLOS	r31,PutMsg
-		
-.NoNotify:	lwz	r28,0(r13)
-		lwz	r29,4(r13)
-		addi	r13,r13,8
-		
-		epilog
-
-#******************************************************
-
+		.global	NewProc
 NewProc:	prolog
-
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
+		stmw	r14,NEWPROC_REGS(r1)
 		
 		lis	r30,WarpLibBase@ha
-		lwz	r30,WarpLibBase@l(r30)		
-		lwz	r31,libwarp_IExec(r30)
+		lwz	r30,WarpLibBase@l(r30)
 		
-		lwz	r29,libwarp_IDOS(r30)
-		CALLOS	r29,GetEntryData
-		mr	r28,r3
+		mr	r3,r30
+		bl	WarpTaskBegin
+		stw	r3,NEWPROC_TASK(r1)
+		stw	r1,PSEUDO_STACK(r3)
 		
-		li	r4,0
-		CALLOS	r31,FindTask
-		mr	r29,r3
+		mr	r4,r3
+		mr	r3,r30
+		bl	WarpTaskRun
 		
-		CALLOS	r31,Disable
-		lwz	r4,NEWPROC_PSEUDO(r28)
-		stw	r1,PSEUDO_STACK(r4)
-		lwz	r0,PSEUDO_PROCESS(r4)
-		cmpwi	r0,0
-		bne	.IsFilled
-		stw	r29,PSEUDO_PROCESS(r4)
-		mr	r5,r29
-		bl	.FillPseudo
-.IsFilled:	CALLOS	r31,Enable
+.EndProc:	lis	r3,WarpLibBase@ha
+		lwz	r3,WarpLibBase@l(r3)
+		lwz	r4,NEWPROC_TASK(r1)
+		bl	WarpTaskEnd
 		
-		mr	r3,r28
-		bl	.StartProc
-		
-		lwz	r29,NEWPROC_PSEUDO(r28)
-		
-.EndProc:	CALLOS	r31,Disable
-		
-		mr	r4,r29
-		li	r5,0
-		bl	.FindPseudo
-		mr.	r3,r3
-		bne	.StillListed
-		
-		CALLOS	r31,Enable
-.WaitForEnd:	li	r4,0
-		CALLOS	r31,Wait
-		b	.WaitForEnd
-		
-.StillListed:	mr	r4,r29
-		CALLOS	r31,Remove
-		lhz	r9,lib_OpenCnt(r30)
-		subi	r9,r9,1
-		sth	r9,lib_OpenCnt(r30)
-		CALLOS	r31,Enable
-		
-		lwz	r4,PSEUDO_PROCESS(r29)
-		bl	.SweepPseudo
-		mr	r4,r29
-		bl	.FreePseudoTask
-		
+		lmw	r14,NEWPROC_REGS(r1)
 		li	r3,0
 		
-		lwz	r28,0(r13)
-		lwz	r29,4(r13)
-		lwz	r30,8(r13)
-		lwz	r31,12(r13)
-		addi	r13,r13,16
-		
 		epilog
-		
-#******************************************************
-		
-.StartProc:	prolog
+
+#********************************************************************************************
+
+		.global	WarpLeaveTask
+WarpLeaveTask:
+		lwz	r1,PSEUDO_STACK(r3)
+		b	.EndProc
+
+#********************************************************************************************
+
+		.global	WarpRunCode
+WarpRunCode:
+		prolog
 		
 		stwu	r2,-4(r13)
 		stwu	r16,-4(r13)
@@ -1712,229 +1187,199 @@ NewProc:	prolog
 		stwu	r30,-4(r13)
 		stwu	r31,-4(r13)
 			
-		mr	r16,r3
-		mr	r3,r30	
+		mr	r16,r4	
 					
-		b	.SNewProc	
-	
-#******************************************************
+		lwz	r31,libwarp_IExec(r3)
+		mr	r26,r3
+		
+		lwz	r17,PP_FLAGS(r16)
+		
+		lis     r4,TRAPNUM_ALIGNMENT
+		ldaddr	r5,ExceptionHandler
+		lis     r6,TRAPNUM_ALIGNMENT
+		CALLOS	r31,SetTaskTrap
 
-.tagCODE:	lwz	r24,4(r26)
-		b	.DoNextTag
+		lwz	r4,libwarp_MachineFlag(r26)
+		mr.	r4,r4
+		beq	.NoTrapSet
 		
-.tagNAME:	lwz	r21,4(r26)
-		b	.DoNextTag
-		
-.tagPRI:	mr.	r22,r22
-		bne	.DoNextTag
-		lwz	r23,4(r26)
-		b	.DoNextTag
-		
-.tagSTACKSIZE:	lwz	r9,4(r26)
-		lis	r0,1
-		cmplw	r9,r0
-		ble	.DoNextTag
-		addi	r9,r9,15
-		rlwinm	r16,r9,0,0,27
-		b	.DoNextTag
-		
-.tagNOTIFYMSG:	lwz	r17,4(r26)
-		b	.DoNextTag
-		
-.tagREGR2:	mr.	r25,r25
-		bne	.DoNextTag
-		lwz	r0,4(r26)
-		stw	r0,0(r27)
-		b	.DoNextTag
-		
-.tagREG:	subis	r9,r20,TASKATTR_CODE@h
-		subi	r0,r9,TASKATTR_R2@l
-		rlwinm	r9,r0,2,0,29
-		lwz	r0,4(r26)
-		stwx	r0,r27,r9
-		b	.DoNextTag
-
-.tagINHERITR2:	lwz	r25,4(r26)
-		mr.	r25,r25
-		beq	.DoNextTag
-		stw	r2,0(r27)
-		b	.DoNextTag
-			
-.tagNICE:	lwz	r0,4(r26)
-		cmpwi	r0,0
-		ble	.DoNextTag
-		subi	r23,r23,1
-		b	.DoNextTag
-		
-.tagMOTHERPRI:	lwz	r0,4(r26)
-		li	r22,0
-		cmpwi	r0,0
-		beq	.DoNextTag
-		mr	r4,r22
+		lis     r4,TRAPNUM_INST_SEGMENT_VIOLATION
+		ldaddr	r5,ExceptionHandler
+		lis     r6,TRAPNUM_INST_SEGMENT_VIOLATION
+		CALLOS	r31,SetTaskTrap	
+				
+.NoTrapSet:	lwz	r27,libwarp_CachedTask(r26)
+		li	r4,0
 		CALLOS	r31,FindTask
-		lwz	r22,4(r26)
-		lbz	r0,LN_PRI(r3)
-		extsb	r23,r0
-		b	.DoNextTag
+		cmpw	r3,r27
+		stw	r3,libwarp_CachedTask(r26)
+		
+		stwu	r26,-4(r13)
+		stwu	r31,-4(r13)
+		stwu	r16,-4(r13)
+		beq	.NoFlushNeeded
+		
+		li	r4,0
+		li	r5,-1
+		li	r6,CACRF_ClearI
+		
+		CALLOS	r31,CacheClearE
+		
+.NoFlushNeeded:	lwz	r3,PP_REGS+0*4(r16)
+		lwz	r4,PP_REGS+1*4(r16)
+		lwz	r22,PP_REGS+2*4(r16)
+		lwz	r23,PP_REGS+3*4(r16)
+		lwz	r24,PP_REGS+4*4(r16)
+		lwz	r25,PP_REGS+5*4(r16)
+		lwz	r26,PP_REGS+6*4(r16)
+		lwz	r27,PP_REGS+7*4(r16)
+		lwz	r5,PP_REGS+8*4(r16)
+		lwz	r6,PP_REGS+9*4(r16)
+		lwz	r28,PP_REGS+10*4(r16)
+		lwz	r29,PP_REGS+11*4(r16)
+		lwz	r2,PP_REGS+12*4(r16)
+		lwz	r30,PP_REGS+13*4(r16)
+		lwz	r31,PP_REGS+14*4(r16)
+		
+		andi.	r0,r17,PPF_LINEAR
+		beq	.NotLinear
+		
+		mr	r5,r22
+		mr	r6,r23
+		mr	r7,r24
+		mr	r8,r25
+		mr	r9,r26
+		mr	r10,r27
+		
+.NotLinear:	lfd	f1,PP_FREGS+0*8(r16)			#Perform FPU test here
+		lfd	f2,PP_FREGS+1*8(r16)
+		lfd	f3,PP_FREGS+2*8(r16)
+		lfd	f4,PP_FREGS+3*8(r16)
+		lfd	f5,PP_FREGS+4*8(r16)
+		lfd	f6,PP_FREGS+5*8(r16)
+		lfd	f7,PP_FREGS+6*8(r16)
+		lfd	f8,PP_FREGS+7*8(r16)
+		
+		lwz	r17,PP_CODE(r16)
+		lwz	r18,PP_OFFSET(r16)
+		mr.	r18,r18
+		beq	.JustCode
+		
+		add	r17,r17,r18
+		lwz	r17,2(r17)				#Get jump		
+		
+.JustCode:	mtlr	r17
+		lwz	r17,0(r17)				#Force TBL load
+		stw	r13,100(r1)
+		
+		lwz	r18,PP_STACKPTR(r16)
+		lwz	r19,PP_STACKSIZE(r16)
+		cmpwi	r18,0
+		bne	.HasStack
+		li	r19,0
+		
+.HasStack:	addi	r19,r19,3
+		rlwinm	r19,r19,30,2,31
+		slwi	r20,r19,2
+		addi	r20,r20,56
+		subf	r20,r20,r1
+		rlwinm	r20,r20,0,0,26
+		subf	r20,r1,r20
+		stwux	r1,r1,r20
+		
+		cmpwi	r19,0
+		beq	.NoStackArgs
+		mtctr	r19
+		subi	r18,r18,4
+		addi	r20,r1,20
+		
+.CopyStack:	lwzu	r0,4(r18)
+		stwu	r0,4(r20)
+		bdnz	.CopyStack
+		
+.NoStackArgs:	stw	r2,20(r1)
+		
+		blrl
+
+		lwz	r1,0(r1)
+		lwz	r13,100(r1)
+		lwz	r16,0(r13)
+		lwz	r17,PP_FLAGS(r16)
+		andi.	r0,r17,PPF_LINEAR
+		beq	.NotLinear2
+
+		mr	r22,r5
+		mr	r23,r6
+		mr	r24,r7
+		mr	r25,r8
+		mr	r26,r9
+		mr	r27,r10
+		
+.NotLinear2:	stw	r3,PP_REGS+0*4(r16)
+		stw	r4,PP_REGS+1*4(r16)
+		stw	r22,PP_REGS+2*4(r16)
+		stw	r23,PP_REGS+3*4(r16)
+		stw	r24,PP_REGS+4*4(r16)
+		stw	r25,PP_REGS+5*4(r16)
+		stw	r26,PP_REGS+6*4(r16)
+		stw	r27,PP_REGS+7*4(r16)
+		stw	r5,PP_REGS+8*4(r16)
+		stw	r6,PP_REGS+9*4(r16)
+		stw	r28,PP_REGS+10*4(r16)
+		stw	r29,PP_REGS+11*4(r16)
+		stw	r2,PP_REGS+12*4(r16)
+		stw	r30,PP_REGS+13*4(r16)
+		stw	r31,PP_REGS+14*4(r16)
+		
+		stfd	f1,PP_FREGS+0*8(r16)			#Perform FPU test here
+		stfd	f2,PP_FREGS+1*8(r16)
+		stfd	f3,PP_FREGS+2*8(r16)
+		stfd	f4,PP_FREGS+3*8(r16)
+		stfd	f5,PP_FREGS+4*8(r16)
+		stfd	f6,PP_FREGS+5*8(r16)
+		stfd	f7,PP_FREGS+6*8(r16)
+		stfd	f8,PP_FREGS+7*8(r16)
+		
+		lwz	r31,4(r13)
+		lwz	r30,8(r13)
+		addi	r13,r13,12					
+
+		li	r3,PPERR_SUCCESS
+		
+		lwz	r31,0(r13)
+		lwz	r30,4(r13)
+		lwz	r29,8(r13)
+		lwz	r28,12(r13)
+		lwz	r27,16(r13)
+		lwz	r26,20(r13)
+		lwz	r25,24(r13)
+		lwz	r24,28(r13)
+		lwz	r23,32(r13)
+		lwz	r22,36(r13)
+		lwz	r21,40(r13)
+		lwz	r20,44(r13)
+		lwz	r19,48(r13)
+		lwz	r18,52(r13)
+		lwz	r15,56(r13)
+		lwz	r14,60(r13)
+		lwz	r12,64(r13)
+		lwz	r11,68(r13)
+		lwz	r17,72(r13)
+		lwz	r16,76(r13)
+		lwz	r2,80(r13)
+		addi	r13,r13,84
+		
+		epilog
 
 #********************************************************************************************
 
 DeleteTaskPPC:
-		prolog
-
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		stwu	r27,-4(r13)
-
-		mr	r30,r3
-		mr	r29,r4
-		lwz	r31,libwarp_IExec(r30)
-		
-		li	r4,0
-		CALLOS	r31,FindTask
-		mr	r27,r3
-		
-		CALLOS	r31,Disable
-		
-		mr	r4,r29
-		mr	r5,r27
-		bl	.FindPseudo
-		mr.	r3,r3
-		bne	.FoundPseudo
-		
-.NotListed:	CALLOS	r31,Enable
-		mr.	r29,r29
-		bne	.DeleteDone
-		li	r4,0
-		CALLOS	r31,DeleteTask
-		b	.DeleteDone
-		
-.FoundPseudo:	lwz	r28,PSEUDO_PROCESS(r3)
-		mr.	r28,r28
-		beq	.NotListed
-		mr	r29,r3
-		lwz	r0,PSEUDO_PARAMS(r29)
-		cmpwi	r0,0
-		beq	.UnlinkPseudo
-		cmpw	r28,r27
-		beq	.DeleteSelf
-		
-		lhz	r9,lib_OpenCnt(r30)
-		subi	r9,r9,1
-		sth	r9,lib_OpenCnt(r30)
-		
-.UnlinkPseudo:	mr	r4,r29
-		CALLOS	r31,Remove
-		CALLOS	r31,Enable
-		
-		cmpw	r28,r27
-		bne	.DeleteOther
-		
-		mr	r4,r28
-		bl	.SweepPseudo
-		mr	r4,r29
-		bl	.FreePseudoTask
-		li	r4,0
-		CALLOS	r31,DeleteTask
-		b	.DeleteDone
-		
-.DeleteOther:	mr	r4,r28
-		CALLOS	r31,DeleteTask
-		mr	r4,r28
-		bl	.SweepPseudo
-		mr	r4,r29
-		bl	.FreePseudoTask
-
-.DeleteDone:	lwz	r27,0(r13)
-		lwz	r28,4(r13)
-		lwz	r29,8(r13)
-		lwz	r30,12(r13)
-		lwz	r31,16(r13)
-		addi	r13,r13,20
-		
-		epilog
-		
-.DeleteSelf:	CALLOS	r31,Enable
-		lwz	r1,PSEUDO_STACK(r29)
-		lwz	r13,0(r1)
-		subi	r13,r13,32
-		b	.EndProc
+		CFUNC	WarpDeleteTask
 
 #********************************************************************************************
 
 FindTaskPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		
-		mr	r28,r4
-		lwz	r31,libwarp_IExec(r30)
-		
-		li	r4,0
-		CALLOS	r31,FindTask
-		mr	r29,r3
-		
-		CALLOS	r31,Disable
-		
-		mr.	r28,r28
-		beq	.FindSelf
-		
-		la	r4,libwarp_TaskList(r30)
-		mr	r5,r28
-		CALLOS	r31,FindName
-		mr	r28,r3
-		b	.FindDone
-		
-.FindSelf:	lwz	r28,libwarp_TaskList(r30)
-.NextSelf:	lwz	r4,LN_SUCC(r28)
-		mr.	r4,r4
-		beq	.NewSelf
-		lwz	r0,TASKPPC_TASKPTR(r28)
-		cmpw	r0,r29
-		bne	.SkipSelf
-		lwz	r0,PSEUDO_PROCESS(r28)
-		cmpw	r0,r29
-		beq	.FindDone
-.SkipSelf:	mr	r28,r4
-		b	.NextSelf
-		
-.NewSelf:	CALLOS	r31,Enable
-		
-		loadreg	r5,MEMF_SHARED|MEMF_CLEAR
-		li	r4,TASKPPC_SIZE+TASKPTR_SIZE
-		CALLOS	r31,AllocVec
-		mr.	r28,r3
-		beq	.NoSelf2
-		
-		stw	r29,PSEUDO_PROCESS(r28)
-		mr	r4,r28
-		mr	r5,r29
-		bl	.FillPseudo
-		
-		CALLOS	r31,Disable
-		la	r4,libwarp_TaskList(r30)
-		mr	r5,r28
-		CALLOS	r31,AddTail
-		
-.FindDone:	CALLOS	r31,Enable
-		mr	r3,r28
-		
-.NoSelf2:	lwz	r27,0(r13)
-		lwz	r28,4(r13)
-		lwz	r29,8(r13)
-		lwz	r30,12(r13)
-		lwz	r31,16(r13)
-		addi	r13,r13,20
-		
-		epilog
+		CFUNC	WarpFindTask
 
 #********************************************************************************************
 
@@ -2034,138 +1479,37 @@ NextTagItemPPC:
 #********************************************************************************************
 
 AllocSignalPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		extsb	r4,r4
-		lwz	r31,libwarp_IExec(r30)
-		
-		CALLOS	r31,AllocSignal
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpAllocSignal
 
 #********************************************************************************************
 
 FreeSignalPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		extsb	r4,r4
-		lwz	r31,libwarp_IExec(r30)
-		
-		CALLOS	r31,FreeSignal
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpFreeSignal
 
 #********************************************************************************************
 
 SetSignalPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3		
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,SetSignal
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpSetSignal
 
 #********************************************************************************************
 
 SignalPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_IExec(r30)
-		lwz	r4,TASKPPC_TASKPTR(r4)
-		
-		CALLOS	r31,Signal
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpSignal
 
 #********************************************************************************************
 
 WaitPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-
-		mr	r30,r3
-		
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,Wait
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpWait
 
 #********************************************************************************************
 
 SetTaskPriPPC:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		extsb	r5,r5
-		lwz	r4,TASKPPC_TASKPTR(r4)
-		mr	r30,r3
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,SetTaskPri
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpSetTaskPri
 
 #********************************************************************************************
 
 Signal68K:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_IExec(r30)
-		CALLOS	r31,Signal
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpSignal
 
 #********************************************************************************************
 
@@ -2288,132 +1632,9 @@ ModifyFPExc:
 
 #********************************************************************************************
 
-		.global	WaitTime
 WaitTime:
-		mr.	r5,r5
-		beq	WaitPPC
-		
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		stwu	r29,-4(r13)
-		stwu	r28,-4(r13)
-		stwu	r27,-4(r13)
-		stwu	r26,-4(r13)
-		stwu	r25,-4(r13)
-		stwu	r24,-4(r13)
-		stwu	r23,-4(r13)
-		stwu	r22,-4(r13)
-		
-		mr	r23,r5
-		mr	r24,r4
-		mr	r28,r3
-		li	r26,TAG_DONE		
-		lwz	r31,libwarp_IExec(r28)
-		
-		li	r4,ASOT_PORT
-		stw	r26,8(r1)
-		CALLOS	r31,AllocSysObjectTags
+		CFUNC	WarpWaitTime
 
-		mr.	r27,r3
-		beq	.CrashError
-		
-		li	r4,ASOT_IOREQUEST
-		stw	r26,24(r1)
-		loadreg	r5,ASOIOR_ReplyPort
-		stw	r5,8(r1)
-		stw	r27,12(r1)
-		loadreg	r5,ASOIOR_Size
-		stw	r5,16(r1)
-		li	r5,40
-		stw	r5,20(r1)
-		CALLOS	r31,AllocSysObjectTags
-		
-		mr.	r30,r3
-		beq	.CrashError
-		
-		ldaddr	r4,TimerDev
-		li	r5,UNIT_MICROHZ
-		mr	r6,r30
-		li	r7,0
-		CALLOS	r31,OpenDevice		
-		
-		mr.	r3,r3
-		bne	.CrashError
-		
-		li	r0,TR_ADDREQUEST			
-		lbz	r25,MP_SIGBIT(r27)
-		sth	r0,io_Command(r30)
-		li	r29,1
-		slw	r29,r29,r25
-		loadreg	r0,1000000
-		divwu	r5,r23,r0
-		stw	r5,io_Actual+TV_SECS(r30)
-		mullw	r5,r5,r0
-		subf	r23,r5,r23
-		or	r29,r29,r24
-		stw	r23,io_Actual+TV_MICRO(r30)
-		
-		mr	r4,r30
-		
-		CALLOS	r31,SendIO
-		
-		mr	r4,r29
-		
-		CALLOS	r31,Wait
-		
-		mr	r22,r3
-		mr	r4,r30
-		
-		CALLOS	r31,CheckIO
-		
-		mr.	r3,r3
-		bne	.TimesUp
-		
-		mr	r4,r30
-		
-		CALLOS	r31,AbortIO
-		
-.TimesUp:	mr	r4,r30
-		
-		CALLOS	r31,WaitIO
-		
-		mr	r4,r30
-
-		CALLOS	r31,CloseDevice	
-	
-		li	r4,ASOT_IOREQUEST
-		mr	r5,r30
-		
-		CALLOS	r31,FreeSysObject
-
-		li	r4,ASOT_PORT
-		mr	r5,r27
-
-		CALLOS	r31,FreeSysObject
-
-		li      r0,-2
-		rotlw   r0,r0,r25
-		and     r3,r22,r0
-
-		lwz	r22,0(r13)
-		lwz	r23,4(r13)
-		lwz	r24,8(r13)
-		lwz	r25,12(r13)
-		lwz	r26,16(r13)
-		lwz	r27,20(r13)
-		lwz	r28,24(r13)
-		lwz	r29,28(r13)
-		lwz	r30,32(r13)
-		lwz	r31,36(r13)
-		addi	r13,r13,40
-
-		epilog	
-
-.CrashError:	illegal
-		b	.CrashError
-		
 #********************************************************************************************
 
 ChangeStack:					#ToBeImplemented!
@@ -2422,42 +1643,12 @@ ChangeStack:					#ToBeImplemented!
 #********************************************************************************************
 
 LockTaskList:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_IExec(r30)
-		la	r4,libwarp_TaskSem(r30)
-		CALLOS	r31,ObtainSemaphore
-		
-		lwz	r3,libwarp_PseudoTaskList(r30)
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpLockTaskList
 
 #********************************************************************************************
 
 UnLockTaskList:
-		prolog
-		
-		stwu	r31,-4(r13)
-		stwu	r30,-4(r13)
-		
-		mr	r30,r3
-		lwz	r31,libwarp_IExec(r30)
-		la	r4,libwarp_TaskSem(r30)
-		CALLOS	r31,ReleaseSemaphore
-		
-		lwz	r30,0(r13)
-		lwz	r31,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpUnLockTaskList
 
 #********************************************************************************************
 
@@ -2869,27 +2060,12 @@ SetScheduling:
 #********************************************************************************************
 
 FindTaskByID:
-		prolog
-		
-		stwu	r30,-4(r13)
-		stwu	r27,-4(r13)
-		
-		mr	r30,r3
-		ldaddr	r27,FFindTaskByID
-		bl	.UnSupported		
-		li	r3,0
-		
-		lwz	r27,0(r13)
-		lwz	r30,4(r13)
-		addi	r13,r13,8
-		
-		epilog
+		CFUNC	WarpFindTaskByID
 
 #********************************************************************************************
 
 SetNiceValue:
-		li	r3,0
-		blr
+		CFUNC	WarpSetNiceValue
 
 #********************************************************************************************
 
@@ -3136,11 +2312,9 @@ UtilLib:
 .asciz	"utility.library"
 MainName:
 .asciz	"main"
-WipeOut:
-.asciz	"wo2097_mixer"
 
 IDString:	
-.asciz	"$VER: powerpc.library 18.4 (2-jan-27)"
+.asciz	"$VER: powerpc.library 18.6 (2-jan-27)"
 
 StringFormat:		.asciz	"%s"
 UnSupportedString:	.asciz	"Unsupported function! Process: %s Function: %s\n"
@@ -3157,7 +2331,6 @@ FChangeMMU:			.asciz	"ChangeMMU"
 FSnoopTask:			.asciz	"SnoopTask"
 FEndSnoopTask:			.asciz	"EndSnoopTask"
 FSetScheduling:			.asciz	"SetScheduling"
-FFindTaskByID:			.asciz	"FindTaskByID"
 FAllocPrivateMem:		.asciz	"AllocPrivateMem"
 FFreePrivateMem:		.asciz	"FreePrivateMem"
 FResetPPC:			.asciz	"ResetPPC"
@@ -3168,12 +2341,6 @@ FIsExceptionMode:		.asciz	"IsExceptionMode"
 .align	2
 
 #********************************************************************************************
-
-JumpTable:
-.long	.tagCODE,.DoNextTag,.tagNAME,.tagPRI,.tagSTACKSIZE
-.long	.tagREGR2,.tagREG,.tagREG,.tagREG,.tagREG,.tagREG,.tagREG,.tagREG,.tagREG
-.long	.DoNextTag,.tagMOTHERPRI,.DoNextTag,.DoNextTag,.tagNICE,.tagINHERITR2,.DoNextTag
-.long	.tagNOTIFYMSG
 
 GetInfoTable:
 .long	.tagCPU,.tagPVR,.tagICACHE,.tagDCACHE,.tagPAGETABLE,.tagTABLESIZE

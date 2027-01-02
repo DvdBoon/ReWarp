@@ -45,7 +45,8 @@
 .set libwarp_IDOS,292
 .set libwarp_PseudoTaskList,296
 .set libwarp_TaskSem,308
-.set libwarp_PosSize,354
+.set libwarp_AsyncList,354
+.set libwarp_PosSize,366
 
 .set EXCDATA_TYPE,8				#Always NT_INTERRUPT
 .set EXCDATA_PRI,9				#This
@@ -565,11 +566,10 @@
 .set TASKPPC_MESSAGERIP,242
 .set TASKPPC_SIZE,248
 
-.set PSEUDO_PROCESS,248
 .set PSEUDO_STACK,252
-.set PSEUDO_PARAMS,256
 
-.set NEWPROC_PSEUDO,148
+.set NEWPROC_TASK,16
+.set NEWPROC_REGS,32
 
 .set SYS_SIGALLOC,0xFFFF
 

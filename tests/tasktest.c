@@ -14,6 +14,8 @@
 #define TASKATTR_STACKSIZE  0x80100004
 #define TASKATTR_R3         0x80100006
 #define TASKATTR_R4         0x80100007
+#define TASKATTR_EXITCODE   0x80100001
+#define TASKATTR_NICE       0x80100012
 #define TASKATTR_NOTIFYMSG  0x80100015
 
 #define LVO(base, offset) (*(APTR *)((UBYTE *)(base) + (offset) + 2))
@@ -21,6 +23,25 @@
 #define CreateTaskPPC(tags) (((APTR (*)(struct Library *, struct TagItem *))LVO(WarpBase, -336))(WarpBase, tags))
 #define DeleteTaskPPC(task) (((void (*)(struct Library *, APTR))LVO(WarpBase, -342))(WarpBase, task))
 #define FindTaskPPC(name)   (((APTR (*)(struct Library *, CONST_STRPTR))LVO(WarpBase, -348))(WarpBase, name))
+
+#define SignalPPC(task, signals) \
+    (((void (*)(struct Library *, APTR, ULONG))LVO(WarpBase, -486))(WarpBase, task, signals))
+#define WaitPPC(signals)    (((ULONG (*)(struct Library *, ULONG))LVO(WarpBase, -492))(WarpBase, signals))
+#define LockTaskList()      (((struct TaskPtr *(*)(struct Library *))LVO(WarpBase, -564))(WarpBase))
+#define UnLockTaskList()    (((void (*)(struct Library *))LVO(WarpBase, -570))(WarpBase))
+#define FindTaskByID(id)    (((APTR (*)(struct Library *, ULONG))LVO(WarpBase, -738))(WarpBase, id))
+#define SetNiceValue(task, nice) \
+    (((LONG (*)(struct Library *, APTR, LONG))LVO(WarpBase, -744))(WarpBase, task, nice))
+
+#define TASK_ID(task)       (*(ULONG *)((UBYTE *)(task) + 208))
+
+#pragma pack(2)
+struct TaskPtr
+{
+    struct Node Node;
+    APTR        Task;
+};
+#pragma pack()
 
 static struct Library *WarpBase;
 static struct MsgPort *port;
@@ -49,6 +70,20 @@ static void ChildWaits(void)
     {
         IExec->Wait(0);
     }
+}
+
+static volatile ULONG exitValue, childSignals;
+
+static ULONG ChildWaitsForSignal(void)
+{
+    ran++;
+    childSignals = WaitPPC(SIGBREAKF_CTRL_E);
+    return 1234;
+}
+
+static void ExitCode(ULONG value)
+{
+    exitValue = value;
 }
 
 static void Check(const char *name, int good)
@@ -100,6 +135,66 @@ static void StopIfLost(int ended)
         printf("No notify message came. Stopping here; %d test(s) FAILED.\n", failed);
         printf("The port and the library stay open, because the task may still run.\n");
     }
+}
+
+static int InTaskList(APTR task)
+{
+    int found = 0;
+
+    for (struct TaskPtr *entry = LockTaskList(); entry->Node.ln_Succ; entry = (struct TaskPtr *)entry->Node.ln_Succ)
+    {
+        if (entry->Task == task)
+        {
+            found++;
+        }
+    }
+    UnLockTaskList();
+    return found;
+}
+
+static int TestDetails(void)
+{
+    struct TagItem tags[] =
+    {
+        { TASKATTR_CODE,      (ULONG)ChildWaitsForSignal },
+        { TASKATTR_EXITCODE,  (ULONG)ExitCode },
+        { TASKATTR_NAME,      (ULONG)"ReWarpInfo" },
+        { TASKATTR_NICE,      5 },
+        { TASKATTR_NOTIFYMSG, (ULONG)&notify },
+        { TAG_DONE,           0 }
+    };
+
+    memset(&notify, 0, sizeof(notify));
+    notify.mn_ReplyPort = port;
+    notify.mn_Length = sizeof(notify);
+    ran = 0;
+
+    APTR task = CreateTaskPPC(tags);
+    for (int i = 0; task && !ran && (i < 125); i++)
+    {
+        IDOS->Delay(2);
+    }
+    Check("Task for signal test runs", task && ran);
+    if (!task)
+    {
+        return 1;
+    }
+
+    ULONG id = TASK_ID(task);
+    Check("LockTaskList shows the task once", InTaskList(task) == 1);
+    Check("FindTaskByID", id && (FindTaskByID(id) == task));
+    Check("SetNiceValue", (SetNiceValue(task, -3) == 5) && (SetNiceValue(task, 0) == -3));
+    SignalPPC(task, SIGBREAKF_CTRL_E);
+    int ended = WaitForEnd();
+    Check("SignalPPC ends the task", ended && (childSignals == SIGBREAKF_CTRL_E));
+    Check("Exit code ran with the result", exitValue == 1234);
+    if (!ended)
+    {
+        StopIfLost(0);
+        return 0;
+    }
+    Check("The task is gone from both lists", !InTaskList(task) && !FindTaskByID(id));
+    return 1;
 }
 
 static int RunTests(int deleteRunning)
@@ -161,6 +256,11 @@ static int RunTests(int deleteRunning)
         return 0;
     }
 
+    if (!TestDetails())
+    {
+        return 0;
+    }
+
     if (deleteRunning)
     {
         printf("Now deleting a task that is still running...\n");
@@ -198,9 +298,9 @@ int main(int argc, char **argv)
     }
 
     printf("powerpc.library %u.%u\n", WarpBase->lib_Version, WarpBase->lib_Revision);
-    if ((WarpBase->lib_Version != 18) || (WarpBase->lib_Revision < 3))
+    if ((WarpBase->lib_Version != 18) || (WarpBase->lib_Revision < 5))
     {
-        printf("This is not the second trial build (18.3). Is the old library still in memory?\n");
+        printf("This is older than version 18.5. Is the old library still in memory?\n");
         IExec->CloseLibrary(WarpBase);
         return 20;
     }

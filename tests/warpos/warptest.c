@@ -6,6 +6,7 @@
 #include <exec/ports.h>
 #include <exec/libraries.h>
 #include <proto/exec.h>
+#include <proto/dos.h>
 
 struct PPCArgs
 {
@@ -25,16 +26,22 @@ struct TestMsg
 };
 
 LONG CallRunPPC(__reg("a6") struct Library *, __reg("a0") struct PPCArgs *) = "\tjsr\t-30(a6)";
+LONG CallWaitForPPC(__reg("a6") struct Library *, __reg("a0") struct PPCArgs *) = "\tjsr\t-36(a6)";
 APTR CallAllocVec32(__reg("a6") struct Library *, __reg("d0") ULONG, __reg("d1") ULONG) = "\tjsr\t-54(a6)";
 void CallFreeVec32(__reg("a6") struct Library *, __reg("a1") APTR) = "\tjsr\t-60(a6)";
 struct TestMsg *CallAllocXMsg(__reg("a6") struct Library *, __reg("d0") ULONG, __reg("a0") struct MsgPort *) = "\tjsr\t-72(a6)";
 void CallFreeXMsg(__reg("a6") struct Library *, __reg("a0") struct TestMsg *) = "\tjsr\t-78(a6)";
 void CallPutXMsg(__reg("a6") struct Library *, __reg("a0") APTR, __reg("a1") struct TestMsg *) = "\tjsr\t-84(a6)";
 
+#define PPF_ASYNC       1
+#define PPF_LINEAR      2
+#define PPERR_ASYNCERR  1
+#define PPERR_WAITERR   2
+
 #define LVOCreateMsgPortPPC -600
 #define LVODeleteMsgPortPPC -606
 
-extern ULONG PPCSum[], PPCFloat[], PPCMemory[], PPCCallback[], PPCReceive[];
+extern ULONG PPCSum[], PPCFloat[], PPCMemory[], PPCCallback[], PPCReceive[], PPCTenArgs[], PPCAsync[];
 
 static struct Library *WarpBase;
 static struct PPCArgs *args;
@@ -126,6 +133,59 @@ static void TestRunPPC(void)
     Check("Run68K result", args68K->PP_Regs[0] == 307);
 }
 
+static void TestStack(void)
+{
+    static ULONG stack[] = { 0, 0, 0, 0, 0, 0, 0, 0, 9, 10 };
+    int i;
+
+    memset(args, 0, sizeof(*args));
+    args->PP_Code = PPCTenArgs;
+    args->PP_Flags = PPF_LINEAR;
+    args->PP_Stack = stack;
+    args->PP_StackSize = sizeof(stack);
+    for (i = 0; i < 8; i++)
+    {
+        args->PP_Regs[i] = i + 1;
+    }
+    Check("RunPPC with arguments on the stack", (CallRunPPC(WarpBase, args) == 0) && (args->PP_Regs[0] == 385));
+}
+
+static void TestAsync(void)
+{
+    static volatile ULONG shared[3];
+    LONG result;
+    int i;
+
+    Check("WaitForPPC without a call", CallWaitForPPC(WarpBase, args) == PPERR_WAITERR);
+
+    memset(args, 0, sizeof(*args));
+    args->PP_Code = PPCAsync;
+    args->PP_Flags = PPF_ASYNC;
+    args->PP_Regs[0] = (ULONG)WarpBase;
+    args->PP_Regs[1] = (ULONG)shared;
+    result = CallRunPPC(WarpBase, args);
+    Check("RunPPC asynchronous", result == 0);
+    if (result)
+    {
+        return;
+    }
+    for (i = 0; !shared[0] && (i < 100); i++)
+    {
+        Delay(1);
+    }
+    Check("PPC code runs beside the 68k code", shared[0] && !shared[2]);
+
+    memset(args68K, 0, sizeof(*args68K));
+    args68K->PP_Code = PPCSum;
+    Check("Second RunPPC is refused", CallRunPPC(WarpBase, args68K) == PPERR_ASYNCERR);
+
+    shared[1] = 41;
+    Check("WaitForPPC", CallWaitForPPC(WarpBase, args) == 0);
+    Check("WaitForPPC result", (args->PP_Regs[0] == 4711) && (shared[2] == 42));
+    Check("WaitForPPC only once", CallWaitForPPC(WarpBase, args) == PPERR_WAITERR);
+    Check("RunPPC works again", Run(PPCSum, 0, (ULONG)shared, 0) && (args->PP_Regs[0] == 0));
+}
+
 static void TestMessages(void)
 {
     struct MsgPort *port = CreateMsgPort();
@@ -191,6 +251,8 @@ int main(void)
 
     TestMemory();
     TestRunPPC();
+    TestStack();
+    TestAsync();
     TestMessages();
 
     CloseLibrary(WarpBase);
