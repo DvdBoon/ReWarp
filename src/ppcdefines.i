@@ -46,7 +46,15 @@
 .set libwarp_PseudoTaskList,296
 .set libwarp_TaskSem,308
 .set libwarp_AsyncList,354
-.set libwarp_PosSize,366
+.set libwarp_StackList,366
+.set libwarp_PosSize,378
+
+.set CHSTACK_NOMEM,0
+.set CHSTACK_SUCCESS,-1
+
+.set RUN_MARK,104
+.set RUN_SELF,108
+.set RUN_MAGIC,0x5257524E
 
 .set EXCDATA_TYPE,8				#Always NT_INTERRUPT
 .set EXCDATA_PRI,9				#This

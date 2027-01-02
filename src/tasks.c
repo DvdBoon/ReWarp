@@ -229,6 +229,24 @@ static void FillTask(struct WarpTask *task, struct Task *source)
     task->Target = source;
 }
 
+void WarpUpdateTaskStack(struct WarpBase *base, struct Task *process)
+{
+    struct ExecIFace *IExec = base->IExec;
+
+    IExec->Disable();
+    for (struct WarpTask *task = FirstTask(base); NextTask(task); task = NextTask(task))
+    {
+        if ((task->Process == process) && (task->Target == process))
+        {
+            task->Exec.Task.tc_SPLower = process->tc_SPLower;
+            task->Exec.Task.tc_SPUpper = process->tc_SPUpper;
+            task->StackMem = process->tc_SPLower;
+            task->StackSize = (ULONG)process->tc_SPUpper - (ULONG)process->tc_SPLower;
+        }
+    }
+    IExec->Enable();
+}
+
 static void FreeTask(struct WarpBase *base, struct WarpTask *task)
 {
     struct ExecIFace *IExec = base->IExec;
@@ -292,6 +310,8 @@ void WarpLastClose(struct WarpBase *base)
         base->IExec->FreeVec(task);
     }
     while (task);
+
+    WarpFreeDoneCalls(base);
 }
 
 static LONG Limit(LONG value, LONG low, LONG high)
@@ -548,14 +568,23 @@ void WarpTaskRun(struct WarpBase *base, struct WarpTask *task)
 
 static void EndTaskMemory(struct WarpBase *base, const struct WarpTask *task, struct Task *process)
 {
+    struct Task *caller = NULL;
+
+    base->IExec->ObtainSemaphore(&base->MemSem);
+    WarpAbandonCalls(base, process);
     if (task && task->Args && task->Args->Async)
     {
-        WarpGiveTaskMemory(base, process, task->Args->Async->Caller);
+        caller = task->Args->Async->Caller;
+    }
+    if (caller)
+    {
+        WarpGiveTaskMemory(base, process, caller);
     }
     else
     {
         WarpFreeTaskMemory(base, process);
     }
+    base->IExec->ReleaseSemaphore(&base->MemSem);
 }
 
 void WarpTaskEnd(struct WarpBase *base, struct WarpTask *task)
@@ -576,6 +605,8 @@ void WarpTaskEnd(struct WarpBase *base, struct WarpTask *task)
         IExec->Wait(0);
     }
 
+    WarpRestoreStack(base, self, NULL);
+    WarpFreeStacks(base, self, NULL);
     EndTaskMemory(base, task, self);
     FreeFoundTasks(base, self);
     FreeTask(base, task);
@@ -586,7 +617,9 @@ static void DeleteProcess(struct WarpBase *base, struct WarpTask *task, struct T
     struct ExecIFace *IExec = base->IExec;
 
     IExec->ObtainSemaphore(&base->MemSem);
+    WarpRestoreStack(base, process, NULL);
     IExec->DeleteTask(process);
+    WarpFreeStacks(base, process, NULL);
     EndTaskMemory(base, task, process);
     IExec->ReleaseSemaphore(&base->MemSem);
 }
@@ -626,7 +659,8 @@ void WarpDeleteTask(struct WarpBase *base, struct WarpTask *task)
 
     if (own)
     {
-        WarpFreeTaskMemory(base, self);
+        WarpRestoreStack(base, self, NULL);
+        EndTaskMemory(base, NULL, self);
         FreeFoundTasks(base, self);
         IExec->FreeVec(task);
         IExec->DeleteTask(NULL);
